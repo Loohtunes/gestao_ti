@@ -120,179 +120,6 @@ function toggleViewMode() {
 }
 
 // ══════════════════════════════════════════════════════
-// NOTAS DE ATUALIZAÇÃO (CHANGELOG)
-// ══════════════════════════════════════════════════════
-
-let _changelogOpen = false;
-
-function toggleChangelog() {
-  const panel = document.getElementById('changelog-panel');
-  if (!panel) return;
-  _changelogOpen = !_changelogOpen;
-  if (_changelogOpen) {
-    panel.style.display = 'flex';
-    panel.getBoundingClientRect();
-    panel.style.transform = 'scaleY(1) scaleX(1)';
-    panel.style.opacity = '1';
-    panel.style.pointerEvents = 'auto';
-    loadChangelogEntries();
-    markChangelogRead();
-    setTimeout(() => {
-      document.addEventListener('click', closeChangelogOutside, { once: true });
-    }, 10);
-  } else {
-    panel.style.transform = 'scaleY(0.8) scaleX(0.95)';
-    panel.style.opacity = '0';
-    panel.style.pointerEvents = 'none';
-    setTimeout(() => { if (!_changelogOpen) panel.style.display = 'none'; }, 200);
-  }
-}
-
-function closeChangelogOutside(e) {
-  const panel = document.getElementById('changelog-panel');
-  const btn = document.getElementById('changelog-btn');
-  if (panel && btn && !panel.contains(e.target) && !btn.contains(e.target)) {
-    _changelogOpen = true;
-    toggleChangelog();
-  }
-}
-
-async function loadChangelogEntries() {
-  const list = document.getElementById('changelog-list');
-  if (!list) return;
-  try {
-    const snap = await db.collection('changelog').orderBy('date', 'desc').get();
-    if (snap.empty) {
-      list.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:2rem;">Nenhuma nota publicada ainda.</div>';
-      return;
-    }
-    const isSA = typeof isSuperAdmin === 'function' && isSuperAdmin();
-    list.innerHTML = snap.docs.map(doc => {
-      const d = doc.data();
-      const id = doc.id;
-      const notes = (d.notes || '').split('\n').filter(Boolean);
-      return `<div style="margin-bottom:1rem;padding-bottom:1rem;border-bottom:1px solid var(--border);">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem;">
-          <span style="font-size:0.82rem;font-weight:800;color:var(--accent);">${d.version || ''}</span>
-          <div style="display:flex;align-items:center;gap:0.5rem;">
-            <span style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);">${d.date || ''}</span>
-            ${isSA ? `
-              <button onclick="editChangelogEntry('${id}')"
-                style="font-size:0.7rem;font-family:var(--font-mono);font-weight:700;
-                  padding:0.15rem 0.45rem;border-radius:5px;cursor:pointer;
-                  background:var(--surface3);color:var(--muted);border:1px solid var(--border2);
-                  transition:all 0.15s;" onmouseover="this.style.color='var(--accent)';this.style.borderColor='var(--accent)'"
-                onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border2)'">✎</button>
-              <button onclick="deleteChangelogEntry('${id}')"
-                style="font-size:0.7rem;font-family:var(--font-mono);font-weight:700;
-                  padding:0.15rem 0.45rem;border-radius:5px;cursor:pointer;
-                  background:var(--surface3);color:var(--muted);border:1px solid var(--border2);
-                  transition:all 0.15s;" onmouseover="this.style.color='#ef4444';this.style.borderColor='#ef4444'"
-                onmouseout="this.style.color='var(--muted)';this.style.borderColor='var(--border2)'">✕</button>
-            ` : ''}
-          </div>
-        </div>
-        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:0.3rem;">
-          ${notes.map(n => `<li style="font-size:0.8rem;color:var(--text);line-height:1.5;">• ${n}</li>`).join('')}
-        </ul>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    list.innerHTML = '<div style="text-align:center;color:var(--muted);font-size:0.82rem;padding:2rem;">Erro ao carregar.</div>';
-  }
-}
-
-async function checkChangelogBadge() {
-  const badge = document.getElementById('changelog-badge');
-  if (!badge) return;
-  try {
-    const snap = await db.collection('changelog').orderBy('date', 'desc').limit(1).get();
-    if (snap.empty) return;
-    const latest = snap.docs[0].data();
-    const lastSeen = localStorage.getItem('changelog-last-seen');
-    badge.style.display = (latest.date && latest.date !== lastSeen) ? 'flex' : 'none';
-  } catch (e) { }
-}
-
-function markChangelogRead() {
-  const badge = document.getElementById('changelog-badge');
-  if (badge) badge.style.display = 'none';
-  db.collection('changelog').orderBy('date', 'desc').limit(1).get()
-    .then(snap => {
-      if (!snap.empty) localStorage.setItem('changelog-last-seen', snap.docs[0].data().date);
-    }).catch(() => { });
-}
-
-function openChangelogManager() {
-  document.getElementById('cl-version-input').value = '';
-  document.getElementById('cl-notes-input').value = '';
-  const today = new Date().toISOString().split('T')[0];
-  document.getElementById('cl-date-input').value = today;
-  document.getElementById('changelog-modal').classList.add('open');
-}
-
-function closeChangelogManager() {
-  const modal = document.getElementById('changelog-modal');
-  if (modal) { modal.classList.remove('open'); delete modal.dataset.editId; }
-}
-
-async function saveChangelog() {
-  const version = document.getElementById('cl-version-input').value.trim();
-  const date = document.getElementById('cl-date-input').value;
-  const notes = document.getElementById('cl-notes-input').value.trim();
-  if (!version || !date || !notes) { showNotification('Preencha todos os campos.', 'error'); return; }
-  const modal = document.getElementById('changelog-modal');
-  const editId = modal?.dataset?.editId || '';
-  try {
-    if (editId) {
-      // Edição de entrada existente
-      await db.collection('changelog').doc(editId).update({ version, date, notes });
-      delete modal.dataset.editId;
-      showNotification('Novidade atualizada! 📋', 'success');
-    } else {
-      // Nova entrada
-      await db.collection('changelog').add({ version, date, notes, createdAt: new Date().toISOString() });
-      showNotification('Notas publicadas com sucesso! 📋', 'success');
-    }
-    closeChangelogManager();
-    if (_changelogOpen) loadChangelogEntries();
-  } catch (e) {
-    console.error('[Changelog] Erro ao salvar:', e);
-    const msg = e?.code === 'permission-denied'
-      ? 'Sem permissão no Firestore. Verifique as regras de segurança da coleção "changelog".'
-      : `Erro ao salvar: ${e?.message || 'desconhecido'}`;
-    showNotification(msg, 'error');
-  }
-}
-
-async function editChangelogEntry(docId) {
-  try {
-    const doc = await db.collection('changelog').doc(docId).get();
-    if (!doc.exists) { showNotification('Entrada não encontrada.', 'error'); return; }
-    const d = doc.data();
-    document.getElementById('cl-version-input').value = d.version || '';
-    document.getElementById('cl-date-input').value = d.date || '';
-    document.getElementById('cl-notes-input').value = d.notes || '';
-    // Guardar o ID sendo editado no modal
-    document.getElementById('changelog-modal').dataset.editId = docId;
-    document.getElementById('changelog-modal').classList.add('open');
-  } catch (e) {
-    showNotification('Erro ao carregar entrada.', 'error');
-  }
-}
-
-async function deleteChangelogEntry(docId) {
-  if (!await showConfirm('Excluir novidade', 'Excluir esta entrada de novidades?', { okText: 'Excluir', danger: true })) return;
-  try {
-    await db.collection('changelog').doc(docId).delete();
-    showNotification('Entrada excluída!', 'success');
-    loadChangelogEntries();
-  } catch (e) {
-    showNotification('Erro ao excluir entrada.', 'error');
-  }
-}
-
-// ══════════════════════════════════════════════════════
 // TEMA CLARO / ESCURO
 // ══════════════════════════════════════════════════════
 
@@ -429,6 +256,8 @@ function initSessionTimer(role) {
   window.addEventListener('storage', _sessOnStorageActivity);
   clearInterval(_inacInterval);
   _inacInterval = setInterval(_sessCheck, 5000);
+  // Monitor de versão (splash + número na navbar) — roda em toda página logada
+  setTimeout(_iniciarMonitorVersao, 0);
 }
 
 function stopSessionTimer() {
@@ -805,6 +634,7 @@ const NAV_MODULOS = {
       { label: 'Inventário', href: 'inventario.html', ic: 'inventario', pagina: 'inventario', mod: 'inventario' },
       { label: 'Rotinas', href: 'rotinas.html', ic: 'rotinas', pagina: 'rotinas', mod: 'rotinas' },
       { label: 'Infraestrutura', href: 'infraestrutura.html', ic: 'server', pagina: 'infraestrutura', mod: 'infraestrutura' },
+      { label: 'Roadmap', href: 'roadmap.html', ic: 'route', pagina: 'roadmap', adminOnly: true },
     ]
   },
   comercial: {
@@ -823,6 +653,7 @@ const _NAV_TAB_ICONS = {
   rotinas: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8M13 12h8M13 18h8"/>',
   server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   briefcase: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
 };
 function _navTabIco(n) {
   return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${_NAV_TAB_ICONS[n] || ''}</svg>`;
@@ -841,8 +672,10 @@ function montarSubmodTabs(containerId, moduloAtivo, paginaAtiva, user) {
   const acessos = _navAcessos(user);
   // Painel (sem t.mod) sempre visível a quem tem o módulo; cada aba é liberada
   // individualmente pelo admin do módulo (allow-list). Super Admin vê tudo.
+  // Abas adminOnly (ex.: Roadmap) só aparecem para o admin do módulo.
   const tabs = NAV_MODULOS[moduloAtivo].tabs.filter(t =>
-    !t.mod || user.isSuperAdmin || acessos.includes(t.mod));
+    t.adminOnly ? isAdminDoModulo(user, moduloAtivo)
+      : (!t.mod || user.isSuperAdmin || acessos.includes(t.mod)));
   cont.innerHTML = tabs.map(t =>
     `<a class="submod-tab${t.pagina === paginaAtiva ? ' ativo' : ''}" href="${t.href}">${_navTabIco(t.ic)}<span>${t.label}</span></a>`
   ).join('');
@@ -851,9 +684,9 @@ function montarSubmodTabs(containerId, moduloAtivo, paginaAtiva, user) {
 /* ── MÓDULOS PAI: fonte única de quem enxerga o quê ──────────────────────────
  * Modelo de acesso em 2 níveis:
  *   1) MÓDULO  (user.modulos = ['ti','comercial'])  -> concedido pelo Super Admin
- *                                                      em Configurações > Acessos
- *   2) ABAS    (user.acessos = ['chamados', ...])   -> concedidas pelo admin do
- *                                                      módulo, dentro do módulo
+ *                                                      na tela do usuário (Configurações)
+ *   2) ABAS    (user.acessos = ['chamados', ...])   -> Super Admin; admin do T.I.
+ *                                                      edita as abas do T.I.
  * Ganhar o módulo dá acesso apenas ao Painel; cada aba é liberada uma a uma.
  * Super Admin acessa TUDO, sem exceção.
  * Regra: função nova sem módulo pai natural entra no T.I.
@@ -961,7 +794,6 @@ function initNavPai() {
       if (!user) return;
       if (typeof aplicarSidebarPai === 'function') aplicarSidebarPai(modulo, user);
       if (typeof montarSubmodTabs === 'function') montarSubmodTabs('submod-tabs', modulo, pagina, user);
-      if (typeof montarBotaoAcessos === 'function') montarBotaoAcessos(user);
     };
     const user = _navResolveUser();
     if (user) run(user);
@@ -1057,9 +889,9 @@ function showConfirm(title, message, opts) {
 }
 
 /* ============================================================================
- * ACESSOS DO MÓDULO — botão na navbar + modal de abas por usuário
- * Nível 2 do modelo: o admin do módulo libera as ABAS de cada usuário que já
- * possui o módulo. O cargo de admin só o Super Admin concede.
+ * ABAS POR MÓDULO — usadas na tela do usuário (Configurações) para liberar
+ * cada aba. O cargo de admin é só o do T.I. (campo user.isAdmin), concedido
+ * pelo Super Admin. O admin do Comercial não é mais editável pela interface.
  * ========================================================================== */
 const ABAS_MODULO = {
   ti: [
@@ -1076,468 +908,203 @@ const ABAS_MODULO = {
   ],
 };
 
-// Como o cargo de admin é gravado em cada módulo (histórico do sistema):
-//   T.I       -> campo booleano user.isAdmin
-//   Comercial -> acesso 'adminComercial' (é o que comercial.js consulta)
-const ADMIN_MODULO = {
-  ti: { tipo: 'campo', chave: 'isAdmin' },
-  comercial: { tipo: 'acesso', chave: 'adminComercial' },
-};
-
-function _ehAdminModulo(user, modulo) {
-  const def = ADMIN_MODULO[modulo];
-  if (!def || !user) return false;
-  return def.tipo === 'campo'
-    ? !!user[def.chave]
-    : (user.acessos || []).includes(def.chave);
-}
-
 function nomeModulo(m) { return m === 'ti' ? 'T.I' : m === 'comercial' ? 'Comercial' : m; }
 
-// Injeta o botão "Gerenciar acessos" na navbar da página do módulo.
-function montarBotaoAcessos(user, moduloExplicito) {
-  // moduloExplicito: usado pelo Painel (dashboard), cujo escopo vem de ?modulo=
-  const modulo = moduloExplicito || document.body.getAttribute('data-modulo');
-  if (!modulo || !ABAS_MODULO[modulo] || !user) return;
-  if (!isAdminDoModulo(user, modulo)) return;      // admin do módulo ou Super Admin
-  if (document.getElementById('btn-acessos-modulo')) return;
 
-  const right = document.querySelector('.nav-right');
-  if (!right) return;
-  const btn = document.createElement('button');
-  btn.id = 'btn-acessos-modulo';
-  btn.className = 'sync-fab-small';
-  btn.title = 'Gerenciar acessos do módulo';
-  btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
-      <path d="M22 11h-6"/><path d="M19 8v6"/></svg> Acessos`;
-  btn.onclick = () => abrirModalAcessos(modulo);
-  right.insertBefore(btn, right.firstChild);
-}
-
-function abrirModalAcessos(modulo) {
-  const eu = _navResolveUser();
-  if (!eu || !isAdminDoModulo(eu, modulo)) return;
-  _acModulo = modulo;
-
-  const ov = document.createElement('div');
-  ov.className = 'pm-ac-ov';
-  ov.id = 'pm-ac-ov';
-  ov.innerHTML = `
-    <div class="pm-ac-box">
-      <div class="pm-ac-head">
-        <div class="pm-ac-title">Acessos · ${nomeModulo(modulo)}</div>
-        <button class="pm-ac-x" onclick="fecharModalAcessos()">&times;</button>
-      </div>
-      <div class="pm-ac-body" id="pm-ac-body"></div>
-    </div>`;
-  ov.addEventListener('mousedown', e => { if (e.target === ov) fecharModalAcessos(); });
-  document.body.appendChild(ov);
-  _pmAcessosCSS();
-  requestAnimationFrame(() => ov.classList.add('show'));
-  renderModalAcessos();
-}
-let _acModulo = null;
-
-function fecharModalAcessos() {
-  const ov = document.getElementById('pm-ac-ov');
-  if (!ov) return;
-  ov.classList.remove('show');
-  setTimeout(() => ov.remove(), 160);
-  _acModulo = null;
-}
-
-function renderModalAcessos() {
-  const body = document.getElementById('pm-ac-body');
-  const modulo = _acModulo;
-  if (!body || !modulo) return;
-  const eu = _navResolveUser();
-  const souSA = !!eu?.isSuperAdmin;
-  const abas = ABAS_MODULO[modulo];
-
-  // Só usuários que já possuem o módulo (o Super Admin concede isso em Configurações).
-  const lista = (typeof users !== 'undefined' ? users : []).filter(u => temModulo(u, modulo));
-  if (!lista.length) {
-    body.innerHTML = `<div class="pm-ac-vazio">Nenhum usuário com este módulo.</div>`;
-    return;
-  }
-
-  body.innerHTML = lista.map(u => {
-    const isSA = !!u.isSuperAdmin;
-    const isSelf = u.id === eu?.id;
-    const trava = isSA || isSelf;               // SA tem tudo; ninguém edita a si mesmo
-    const acessos = u.acessos || [];
-    const ehAdmin = _ehAdminModulo(u, modulo);
-
-    const chips = abas.map(a => {
-      const on = isSA || acessos.includes(a.key);
-      return `<label class="pm-ac-chip ${on ? 'on' : ''} ${trava ? 'lock' : ''}">
-        <input type="checkbox" ${on ? 'checked' : ''} ${trava ? 'disabled' : ''}
-          onchange="toggleAbaUsuario('${u.id}','${a.key}',this.checked)">
-        <span>${a.label}</span>
-      </label>`;
-    }).join('');
-
-    // Cargo de admin: só o Super Admin concede.
-    const admChip = `<label class="pm-ac-chip adm ${(isSA || ehAdmin) ? 'on' : ''} ${(!souSA || trava) ? 'lock' : ''}"
-        title="${souSA ? '' : 'Somente o Super Admin define admins'}">
-        <input type="checkbox" ${(isSA || ehAdmin) ? 'checked' : ''} ${(!souSA || trava) ? 'disabled' : ''}
-          onchange="toggleAdminModulo('${u.id}',this.checked)">
-        <span>Admin</span>
-      </label>`;
-
-    const tag = isSA ? 'Super Admin' : ehAdmin ? 'Admin' : (u.setor || '');
-    return `<div class="pm-ac-row">
-      <div class="pm-ac-user">
-        <div class="pm-ac-nome">${capitalizeName(u.username)}</div>
-        ${tag ? `<div class="pm-ac-tag">${tag}</div>` : ''}
-      </div>
-      <div class="pm-ac-chips">${chips}${admChip}</div>
-    </div>`;
-  }).join('');
-}
-
-async function toggleAbaUsuario(userId, chave, ativo) {
-  const eu = _navResolveUser();
-  if (!eu || !isAdminDoModulo(eu, _acModulo)) return;
-  const u = users.find(x => x.id === userId);
-  if (!u || u.isSuperAdmin || u.id === eu.id) return;
-
-  let acessos = [...(u.acessos || [])];
-  if (ativo && !acessos.includes(chave)) acessos.push(chave);
-  if (!ativo) acessos = acessos.filter(a => a !== chave);
-
-  const idx = users.findIndex(x => x.id === userId);
-  users[idx] = { ...u, acessos };
-  try {
-    await db.collection('users').doc(userId).update({ acessos });
-    showNotification('Acesso atualizado. ✅', 'success');
-  } catch (e) {
-    console.error('[toggleAbaUsuario]', e);
-    showNotification('Erro ao salvar.', 'error');
-  }
-  renderModalAcessos();
-}
-
-async function toggleAdminModulo(userId, ativo) {
-  const eu = _navResolveUser();
-  if (!eu?.isSuperAdmin) return;                 // só Super Admin nomeia admin
-  const u = users.find(x => x.id === userId);
-  if (!u || u.isSuperAdmin || u.id === eu.id) return;
-
-  const def = ADMIN_MODULO[_acModulo];
-  const patch = {};
-  if (def.tipo === 'campo') {
-    patch[def.chave] = ativo;
-  } else {
-    let acessos = [...(u.acessos || [])];
-    if (ativo && !acessos.includes(def.chave)) acessos.push(def.chave);
-    if (!ativo) acessos = acessos.filter(a => a !== def.chave);
-    patch.acessos = acessos;
-    patch.isAdminComercial = ativo;             // mantém o campo legado coerente
-  }
-
-  const idx = users.findIndex(x => x.id === userId);
-  users[idx] = { ...u, ...patch };
-  try {
-    await db.collection('users').doc(userId).update(patch);
-    showNotification(`Admin ${ativo ? 'concedido' : 'removido'}. ✅`, 'success');
-  } catch (e) {
-    console.error('[toggleAdminModulo]', e);
-    showNotification('Erro ao salvar.', 'error');
-  }
-  renderModalAcessos();
-}
-
-function _pmAcessosCSS() {
-  if (document.getElementById('pm-ac-style')) return;
-  const st = document.createElement('style');
-  st.id = 'pm-ac-style';
-  st.textContent = `
-.pm-ac-ov{position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:1rem;opacity:0;transition:opacity .16s}
-.pm-ac-ov.show{opacity:1}
-.pm-ac-box{background:var(--surface);border:1px solid var(--border2);border-radius:16px;width:min(680px,96vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(0,0,0,.3);transform:translateY(8px);transition:transform .16s}
-.pm-ac-ov.show .pm-ac-box{transform:none}
-.pm-ac-head{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.3rem .8rem;border-bottom:1px solid var(--border2)}
-.pm-ac-title{font-family:var(--font-display);font-size:.95rem;font-weight:800;color:var(--text)}
-.pm-ac-x{border:none;background:transparent;color:var(--muted);font-size:1.5rem;line-height:1;cursor:pointer}
-.pm-ac-x:hover{color:var(--accent)}
-.pm-ac-body{padding:.6rem 1.3rem 1.2rem;overflow-y:auto}
-.pm-ac-vazio{padding:2rem;text-align:center;color:var(--muted);font-size:.85rem}
-.pm-ac-row{display:flex;align-items:center;gap:1rem;padding:.8rem 0;border-bottom:1px solid var(--border2)}
-.pm-ac-row:last-child{border-bottom:none}
-.pm-ac-user{flex:0 0 150px;min-width:0}
-.pm-ac-nome{font-family:var(--font-display);font-weight:700;font-size:.85rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pm-ac-tag{font-family:var(--font-mono);font-size:.62rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-.pm-ac-chips{display:flex;flex-wrap:wrap;gap:.35rem;flex:1}
-.pm-ac-chip{display:inline-flex;align-items:center;cursor:pointer;user-select:none}
-.pm-ac-chip input{position:absolute;opacity:0;width:0;height:0}
-.pm-ac-chip span{font-family:var(--font-display);font-size:.72rem;font-weight:600;padding:.3rem .6rem;border-radius:999px;border:1px solid var(--border2);background:var(--surface2);color:var(--muted);transition:all .13s}
-.pm-ac-chip:hover span{border-color:var(--accent)}
-.pm-ac-chip.on span{background:var(--accent);border-color:var(--accent);color:#fff}
-.pm-ac-chip.adm.on span{background:#f59e0b;border-color:#f59e0b}
-.pm-ac-chip.lock{cursor:not-allowed;opacity:.55}
-.pm-ac-chip.lock:hover span{border-color:var(--border2)}
-`;
-  document.head.appendChild(st);
-}
 /* ══════════════════════════════════════════════════════════════════════════
-   ATUALIZAÇÃO DO SISTEMA — versão automática por ETag + splash bloqueante
-
-   Como funciona (sem nenhum passo manual no deploy):
-   • O Firebase Hosting gera um ETag para cada arquivo servido — um hash do
-     conteúdo que muda sozinho sempre que o arquivo muda. Combinando os ETags
-     dos scripts da página temos uma "impressão digital" do build.
-   • BUILD_RODANDO = impressão digital dos scripts que ESTE navegador carregou
-     (lidos do cache). BUILD_SERVIDOR = a mesma coisa, lida do servidor agora.
-     Se diferem, houve deploy → splash bloqueante pedindo para recarregar.
-   • Número de versão (navbar): guardado no Firestore config/versao como
-     { versao: "1.0.0", buildId: "<impressão>" }. Quando um Super Admin acessa
-     após um deploy (buildId do servidor ≠ o guardado), o sistema incrementa o
-     patch (1.0.0 → 1.0.1) e grava o novo buildId — automaticamente. Para
-     marcar um marco (1.1.0, 2.0.0), basta editar o campo versao à mão no
-     console; o patch volta a subir a partir dali.
-
-   Não há APP_BUILD nem helper de deploy: a detecção é 100% automática.
+   VERSÃO DO SISTEMA — splash de atualização + "Gestão · vX.Y.Z" na navbar
+   ──────────────────────────────────────────────────────────────────────────
+   • Impressão digital = ETags (ou Last-Modified) dos arquivos. Lidos com
+     HEAD + force-cache → o que ESTE navegador está rodando; com HEAD +
+     no-store → o que está no servidor agora. Diferentes = houve deploy.
+   • Splash: compara JS + CSS + HTML da página atual (rodando × servidor).
+   • Número: Firestore config/versao = { versao: "x.y.z", buildId }. O primeiro
+     Super Admin que acessa após um deploy (impressão global ≠ buildId) sobe o
+     patch (1.1.0 → 1.1.1) numa transação — uma vez por deploy. Para marcar um
+     marco (1.2.0, 2.0.0), edite o campo versao à mão no console.
+   >>> Arquivo novo no sistema? Inclua em ARQUIVOS_BUILD abaixo.
    ══════════════════════════════════════════════════════════════════════════ */
+const VERSAO_INICIAL = '1.1.0';
+const ARQUIVOS_BUILD = [
+  // JS (sync.js fica de fora: não é usado por nenhuma página)
+  'app-shell', 'auth', 'comercial', 'comunicados', 'configuracoes', 'dashboard', 'detail',
+  'firebase', 'forms', 'history', 'infraestrutura', 'init', 'inventario', 'materials',
+  'materials_new', 'menu', 'roadmap', 'rotinas', 'state', 'tickets', 'ui', 'widgets',
+].map(n => 'assets/js/' + n + '.js').concat([
+  // CSS
+  'auth', 'base', 'comercial', 'comments', 'comunicados', 'configuracoes', 'detail', 'history',
+  'infraestrutura', 'inventario', 'layout', 'materials_page', 'materials', 'menu', 'modals',
+  'nav', 'responsive', 'roadmap', 'rotinas', 'tickets', 'users', 'widgets',
+].map(n => 'assets/css/' + n + '.css')).concat([
+  // Páginas
+  'comercial', 'configuracoes', 'dashboard', 'index', 'infraestrutura', 'inventario',
+  'login', 'materiais', 'menu', 'roadmap', 'rotinas',
+].map(n => n + '.html'));
 
-// Fallback exibido enquanto o Firestore não respondeu
 let _versaoAtual = null;
 let _unsubVersao = null;
-let _splashAtualizacaoAberto = false;
-let _buildRodando = null;   // impressão digital do código em execução (cache)
 let _monitorVersaoOn = false;
+let _buildRodando = null;          // impressão da página como carregada neste navegador
+let _splashAtualizacaoAberto = false;
+let _ultimaChecagemVersao = 0;
 
-// Coleta as URLs dos <script src="assets/js/*.js"> da página (mesma origem)
-function _scriptsDoApp() {
-  const urls = [];
-  document.querySelectorAll('script[src]').forEach(function (s) {
-    const src = s.getAttribute('src') || '';
-    // só scripts locais do app; ignora CDNs (firebase etc.)
-    if (/assets\/js\/.+\.js(\?|$)/.test(src)) {
-      urls.push(s.src.split('?')[0]);
-    }
-  });
-  return urls.sort();
+function _versaoUsuario() {
+  if (typeof currentUser !== 'undefined' && currentUser) return currentUser;
+  if (typeof configCurrentUser !== 'undefined' && configCurrentUser) return configCurrentUser;
+  const id = typeof _sessionGet === 'function' ? _sessionGet() : null;
+  return (typeof users !== 'undefined' && Array.isArray(users)) ? users.find(u => u.id === id) || null : null;
 }
 
-// Lê o ETag (ou Last-Modified) de uma URL. modo:'cache' pega a versão em
-// cache (a que está rodando); modo:'servidor' força buscar do servidor.
+// Arquivos locais da página atual: <script src>, <link rel=stylesheet> e o próprio HTML
+function _arquivosDaPagina() {
+  const urls = [];
+  document.querySelectorAll('script[src]').forEach(s => {
+    if (/assets\/js\/[^?]+\.js(\?|$)/.test(s.getAttribute('src') || '')) urls.push(s.src.split('?')[0]);
+  });
+  document.querySelectorAll('link[rel="stylesheet"][href]').forEach(l => {
+    if (/assets\/css\/[^?]+\.css(\?|$)/.test(l.getAttribute('href') || '')) urls.push(l.href.split('?')[0]);
+  });
+  urls.push(location.origin + location.pathname);
+  return Array.from(new Set(urls)).sort();
+}
+
+// ETag (ou Last-Modified) de uma URL. modo 'cache' = o que está rodando; 'servidor' = atual
 async function _etagDe(url, modo) {
-  const opt = modo === 'servidor'
-    ? { method: 'HEAD', cache: 'no-store' }
-    : { method: 'HEAD', cache: 'force-cache' };
   try {
-    const r = await fetch(url, opt);
-    return r.headers.get('etag') || r.headers.get('last-modified') || String(r.status);
+    const r = await fetch(url, { method: 'HEAD', cache: modo === 'servidor' ? 'no-store' : 'force-cache' });
+    if (!r.ok) return 'x' + r.status;
+    return r.headers.get('etag') || r.headers.get('last-modified') || 'sem-tag';
   } catch (e) {
     return null;
   }
 }
 
-// Impressão digital do build a partir de uma lista de URLs (combina os ETags)
-async function _impressaoDe(urls, modo) {
-  if (!urls || !urls.length) return null;
-  const tags = await Promise.all(urls.map(function (u) { return _etagDe(u, modo); }));
-  if (tags.some(function (t) { return t === null; })) return null; // falha de leitura
+async function _impressao(urls, modo) {
+  if (!urls.length) return null;
+  const tags = await Promise.all(urls.map(u => _etagDe(u, modo)));
+  if (tags.some(t => t === null)) return null; // falha de rede: não decide nada
   return tags.join('|');
 }
 
-// Impressão dos scripts DA PÁGINA ATUAL (usada só pelo splash, que não grava
-// nada). Varia de página para página — por isso NÃO serve para o buildId.
-async function _impressaoBuild(modo) {
-  return _impressaoDe(_scriptsDoApp(), modo);
-}
-
-/* ══════════════════════════════════════════════════════════════════════════
-   >>> LISTA FIXA DO BUILD — TODOS OS JS DO SISTEMA <<<
-
-   O buildId global (que decide o incremento da versão) é calculado SEMPRE
-   sobre esta lista, igual em qualquer página. Assim o Super Admin incrementa
-   a versão UMA vez por deploy, e não a cada módulo que ele abre.
-
-   AO CRIAR UM .js NOVO usado por alguma página: acrescente aqui.
-   AO REMOVER: tire daqui. (sync.js fica fora: não é usado por nenhuma tela.)
-   ══════════════════════════════════════════════════════════════════════════ */
-const ARQUIVOS_BUILD = [
-  'app-shell.js', 'auth.js', 'comercial.js', 'comunicados.js', 'configuracoes.js',
-  'dashboard.js', 'detail.js', 'firebase.js', 'forms.js', 'history.js',
-  'infraestrutura.js', 'init.js', 'inventario.js', 'materials.js', 'materials_new.js',
-  'menu.js', 'rotinas.js', 'state.js', 'tickets.js', 'ui.js', 'widgets.js'
-];
-
-// Resolve a lista fixa para URLs absolutas, relativas à pasta assets/js do
-// próprio ui.js (funciona em qualquer página, esteja ela na raiz ou não).
-function _urlsBuildGlobal() {
-  let base = 'assets/js/';
-  try {
-    const meu = document.querySelector('script[src*="assets/js/ui.js"]');
-    if (meu) base = meu.src.replace(/ui\.js(\?.*)?$/, '');
-  } catch (e) { }
-  return ARQUIVOS_BUILD.map(function (nome) {
-    try { return new URL(base + nome, document.baseURI).href; }
-    catch (e) { return base + nome; }
-  });
-}
-
-// Impressão GLOBAL do build (lista fixa) — estável entre páginas.
-async function _impressaoGlobal(modo) {
-  return _impressaoDe(_urlsBuildGlobal(), modo);
+function _bumpPatch(v) {
+  const p = String(v || VERSAO_INICIAL).split('.').map(n => parseInt(n, 10) || 0);
+  while (p.length < 3) p.push(0);
+  p[2] += 1;
+  return p.slice(0, 3).join('.');
 }
 
 async function _iniciarMonitorVersao() {
   if (_monitorVersaoOn) return;
-  if (typeof currentUser === 'undefined' || !currentUser) return;
-  if (typeof db === 'undefined' || !db) return;
+  const user = _versaoUsuario();
+  if (!user || typeof db === 'undefined' || !db) return;
   _monitorVersaoOn = true;
+  _versaoCSS();
 
-  // Impressão do código que está rodando agora (lido do cache do navegador)
-  _buildRodando = await _impressaoBuild('cache');
+  _buildRodando = await _impressao(_arquivosDaPagina(), 'cache');
 
-  // Listener do número de versão (para a navbar) + auto-incremento pelo SA
-  _unsubVersao = db.collection('config').doc('versao').onSnapshot(async function (snap) {
-    const dados = snap.exists ? (snap.data() || {}) : {};
-    _versaoAtual = dados.versao || null;
-    _pintarVersaoNavbar();
-
-    // Super Admin publica/incrementa quando detecta build novo no servidor.
-    // Usa a impressão GLOBAL (lista fixa) — estável entre páginas, então
-    // incrementa uma vez por deploy e NÃO a cada módulo aberto.
-    if (typeof isSuperAdmin === 'function' && isSuperAdmin()) {
-      const buildServidor = await _impressaoGlobal('servidor');
-      if (buildServidor && buildServidor !== dados.buildId) {
-        const nova = _proximoPatch(dados.versao);
-        db.collection('config').doc('versao').set({
-          versao: nova,
-          buildId: buildServidor,
-          publicadoPor: currentUser.username,
-          publicadoEm: new Date().toISOString()
-        }, { merge: true }).catch(function (e) { console.error('[versao] publicar', e); });
-      }
+  // Super Admin publica a versão quando detecta um deploy (transação: 1 incremento por deploy)
+  if (user.isSuperAdmin) {
+    const global = await _impressao(ARQUIVOS_BUILD.map(a => new URL(a, location.href).href), 'servidor');
+    if (global) {
+      const ref = db.collection('config').doc('versao');
+      try {
+        await db.runTransaction(async tx => {
+          const snap = await tx.get(ref);
+          const d = snap.exists ? (snap.data() || {}) : null;
+          if (d && d.buildId === global) return;
+          tx.set(ref, {
+            versao: d ? _bumpPatch(d.versao) : VERSAO_INICIAL,
+            buildId: global,
+            publicadoPor: user.username || '',
+            publicadoEm: new Date().toISOString(),
+          });
+        });
+      } catch (e) { console.error('[versao] publicar', e); }
     }
-  }, function (e) { console.error('[versao] listener', e); });
+  }
 
-  // Verificação periódica e ao focar a aba: código rodando vs servidor
-  _checarDefasagem();
-  setInterval(_checarDefasagem, 3 * 60 * 1000); // a cada 3 min
-  window.addEventListener('focus', _checarDefasagem);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) _checarDefasagem();
+  // Número na navbar + checagem quando a versão muda
+  _unsubVersao = db.collection('config').doc('versao').onSnapshot(snap => {
+    const d = snap.exists ? (snap.data() || {}) : {};
+    _versaoAtual = d.versao || null;
+    _mostrarVersaoNav();
+    _checarDefasagem(true);
+  }, e => console.error('[versao] listener', e));
+
+  // Ao voltar para a aba, confere de novo (no máx. 1x por minuto)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') _checarDefasagem(false);
   });
 }
 
-async function _checarDefasagem() {
-  if (_splashAtualizacaoAberto) return;
-  if (!_buildRodando) { _buildRodando = await _impressaoBuild('cache'); return; }
-  const buildServidor = await _impressaoBuild('servidor');
-  if (buildServidor && buildServidor !== _buildRodando) {
-    _mostrarSplashAtualizacao();
-  }
+async function _checarDefasagem(forcar) {
+  if (_splashAtualizacaoAberto || !_buildRodando) return;
+  const agora = Date.now();
+  if (!forcar && agora - _ultimaChecagemVersao < 60000) return;
+  _ultimaChecagemVersao = agora;
+  const servidor = await _impressao(_arquivosDaPagina(), 'servidor');
+  if (servidor && servidor !== _buildRodando) _mostrarSplashAtualizacao();
 }
 
-// Incrementa o patch de "x.y.z". Sem valor válido, começa em 1.0.0.
-function _proximoPatch(versao) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(versao || ''));
-  if (!m) return '1.0.0';
-  return m[1] + '.' + m[2] + '.' + (parseInt(m[3], 10) + 1);
+function _mostrarVersaoNav() {
+  if (!_versaoAtual) return;
+  document.querySelectorAll('.nav-title-main').forEach(el => {
+    let tag = el.parentElement && el.parentElement.querySelector('.nav-versao');
+    if (!tag) {
+      tag = document.createElement('span');
+      tag.className = 'nav-versao';
+      tag.title = 'Versão do sistema';
+      el.insertAdjacentElement('afterend', tag);
+    }
+    tag.textContent = '· v' + _versaoAtual;
+  });
 }
 
-/* ── Versão na navbar (injetada — não altera os HTMLs) ────────────────────── */
-function _pintarVersaoNavbar() {
-  const titulo = document.querySelector('.nav-title');
-  if (!titulo) return;
-  let el = document.getElementById('nav-title-versao');
-  if (!el) {
-    el = document.createElement('span');
-    el.className = 'nav-title-versao';
-    el.id = 'nav-title-versao';
-    titulo.appendChild(el);
-    _injetarCssVersao();
-  }
-  el.textContent = _versaoAtual ? ('v' + _versaoAtual) : '';
-  el.title = 'Versão atual do sistema';
-}
-
-function _injetarCssVersao() {
-  if (document.getElementById('nav-versao-css')) return;
-  const st = document.createElement('style');
-  st.id = 'nav-versao-css';
-  st.textContent =
-    '.nav-title-versao{font-family:var(--font-mono,"Space Mono",monospace) !important;' +
-    'font-size:0.62rem !important;font-weight:400 !important;letter-spacing:0.02em !important;' +
-    'color:var(--muted,#9ca3af) !important;opacity:0.7 !important;margin-left:0.45rem !important;' +
-    'align-self:center !important;white-space:nowrap;}';
-  document.head.appendChild(st);
-}
-
-/* ── Splash bloqueante de atualização ─────────────────────────────────────── */
 function _mostrarSplashAtualizacao() {
   if (_splashAtualizacaoAberto) return;
   _splashAtualizacaoAberto = true;
-  _injetarCssSplash();
-
+  _versaoCSS();
   const ov = document.createElement('div');
   ov.id = 'splash-atualizacao';
-  ov.innerHTML =
-    '<div class="splash-atz-card">' +
-    '<div class="splash-atz-icone">' +
-    '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>' +
-    '<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>' +
-    '</div>' +
-    '<h2 class="splash-atz-titulo">Nova versão disponível</h2>' +
-    '<p class="splash-atz-texto">O sistema foi atualizado. Recarregue para continuar com a versão mais recente.</p>' +
-    '<button class="splash-atz-btn" id="splash-atz-btn">' +
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>' +
-    ' Atualizar agora</button>' +
-    '<div class="splash-atz-rodape">Premovale · atualização obrigatória</div>' +
-    '</div>';
+  ov.innerHTML = `
+    <div class="splash-atz-card">
+      <div class="splash-atz-icone">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+          <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>
+      </div>
+      <h2 class="splash-atz-titulo">Nova versão disponível</h2>
+      <p class="splash-atz-texto">O sistema foi atualizado.<br>Atualize para continuar.</p>
+      ${_versaoAtual ? `<div class="splash-atz-versao">v${_versaoAtual}</div>` : ''}
+      <button class="splash-atz-btn" id="splash-atz-btn" onclick="_atualizarAgora()">Atualizar agora</button>
+    </div>`;
   document.body.appendChild(ov);
-
-  document.getElementById('splash-atz-btn').addEventListener('click', function () {
-    this.disabled = true;
-    this.innerHTML = 'Atualizando…';
-    try { location.reload(true); } catch (e) { location.reload(); }
-  });
 }
 
-function _injetarCssSplash() {
-  if (document.getElementById('splash-atz-css')) return;
+// Baixa de novo os arquivos da página (atualiza o cache do navegador) e recarrega.
+// Sem isso, o reload poderia reaproveitar o cache antigo e o splash voltaria.
+async function _atualizarAgora() {
+  const btn = document.getElementById('splash-atz-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Atualizando…'; }
+  try {
+    await Promise.all(_arquivosDaPagina().map(u => fetch(u, { cache: 'reload' }).catch(() => null)));
+  } catch (e) { }
+  location.reload();
+}
+
+function _versaoCSS() {
+  if (document.getElementById('versao-style')) return;
   const st = document.createElement('style');
-  st.id = 'splash-atz-css';
-  st.textContent =
-    '#splash-atualizacao{position:fixed;inset:0;z-index:2147483647;background:rgba(15,18,25,0.72);' +
-    'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;' +
-    'justify-content:center;padding:1.5rem;animation:splashAtzFade 0.25s ease;}' +
-    '@keyframes splashAtzFade{from{opacity:0}to{opacity:1}}' +
-    '.splash-atz-card{background:var(--surface,#fff);border:1px solid var(--border2,#e5e7eb);' +
-    'border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,0.32);max-width:400px;width:100%;' +
-    'padding:2.2rem 2rem;text-align:center;font-family:var(--font-display,"Plus Jakarta Sans",sans-serif);' +
-    'animation:splashAtzUp 0.3s cubic-bezier(0.2,0.8,0.2,1);}' +
-    '@keyframes splashAtzUp{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}' +
-    '.splash-atz-icone{width:64px;height:64px;margin:0 auto 1.1rem;border-radius:16px;' +
-    'display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--accent,#6c5ce7) 14%,transparent);' +
-    'color:var(--accent,#6c5ce7);}' +
-    '.splash-atz-titulo{font-size:1.2rem;font-weight:800;color:var(--text,#111);margin:0 0 0.5rem;}' +
-    '.splash-atz-texto{font-size:0.86rem;line-height:1.55;color:var(--muted,#6b7280);margin:0 0 1.5rem;}' +
-    '.splash-atz-btn{display:inline-flex;align-items:center;gap:0.5rem;background:var(--accent,#6c5ce7);' +
-    'color:#fff;border:none;border-radius:11px;padding:0.75rem 1.5rem;font-size:0.92rem;font-weight:700;' +
-    'font-family:inherit;cursor:pointer;transition:filter 0.15s,transform 0.1s;box-shadow:0 6px 18px color-mix(in srgb,var(--accent,#6c5ce7) 40%,transparent);}' +
-    '.splash-atz-btn:hover{filter:brightness(1.08);}' +
-    '.splash-atz-btn:active{transform:translateY(1px);}' +
-    '.splash-atz-btn:disabled{opacity:0.7;cursor:default;}' +
-    '.splash-atz-rodape{margin-top:1.3rem;font-family:var(--font-mono,"Space Mono",monospace);' +
-    'font-size:0.6rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted,#9ca3af);opacity:0.8;}';
+  st.id = 'versao-style';
+  st.textContent = `
+.nav-versao{font-family:var(--font-mono);font-size:.68rem;font-weight:500;color:var(--muted);letter-spacing:0;margin-left:.35rem;opacity:.85;white-space:nowrap}
+#splash-atualizacao{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(15,15,20,.72);backdrop-filter:blur(4px)}
+.splash-atz-card{background:var(--surface,#fff);color:var(--text,#111);border:1px solid var(--border2,#e5e7eb);border-radius:16px;padding:2rem 2.25rem;max-width:360px;width:calc(100% - 2rem);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);display:flex;flex-direction:column;align-items:center;gap:.6rem}
+.splash-atz-icone{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--accent,#d32f2f) 12%,transparent);color:var(--accent,#d32f2f);margin-bottom:.25rem}
+.splash-atz-titulo{font-size:1.15rem;font-weight:800;margin:0}
+.splash-atz-texto{font-size:.85rem;color:var(--muted,#6b7280);margin:0;line-height:1.5}
+.splash-atz-versao{font-family:var(--font-mono);font-size:.75rem;color:var(--muted,#6b7280);background:var(--surface2,#f3f4f6);border-radius:999px;padding:.15rem .6rem}
+.splash-atz-btn{margin-top:.6rem;width:100%;padding:.7rem 1rem;border:none;border-radius:10px;background:var(--accent,#d32f2f);color:#fff;font-weight:800;font-size:.9rem;font-family:var(--font-display);cursor:pointer}
+.splash-atz-btn:disabled{opacity:.7;cursor:wait}`;
   document.head.appendChild(st);
 }
-
-// Sobe o monitor quando a sessão estiver pronta (currentUser após o restore).
-function _bootMonitorVersao(tentativa) {
-  tentativa = tentativa || 0;
-  if (typeof currentUser !== 'undefined' && currentUser) { _iniciarMonitorVersao(); return; }
-  if (tentativa >= 20) return; // ~10s: provavelmente tela de login
-  setTimeout(function () { _bootMonitorVersao(tentativa + 1); }, 500);
-}
-document.addEventListener('DOMContentLoaded', function () { _bootMonitorVersao(0); });

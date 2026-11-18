@@ -22,9 +22,6 @@ async function initMenu() {
   // Preencher interface
   applyMenuUI(user);
 
-  // Badge novidades
-  if (typeof checkChangelogBadge === 'function') checkChangelogBadge();
-
   // Sidebar retrátil
   initMenuSidebar(user);
 
@@ -76,10 +73,6 @@ function applyMenuUI(user) {
   // Configurações — só admins e superadmin
   const configBtn = document.getElementById('sidebar-config-btn');
   if (configBtn) configBtn.style.display = (user.isAdmin || user.isSuperAdmin) ? 'flex' : 'none';
-
-  // Botão publicar novidades — só superadmin
-  const changelogManageBtn = document.getElementById('changelog-manage-btn');
-  if (changelogManageBtn) changelogManageBtn.style.display = user.isSuperAdmin ? 'flex' : 'none';
 
   // Submódulos do T.I — controla visibilidade por acessos
   const acessos = user.isSuperAdmin

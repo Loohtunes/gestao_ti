@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Autenticação de usuários ──
+    match /users/{doc} {
+      allow read, write: if true;
+    }
+    // ── Chamados T.I ──
+    match /tickets/{doc} {
+      allow read, write: if true;
+    }
+    // ── Materiais ──
+    match /materials/{doc} {
+      allow read, write: if true;
+    }
+    // ── Inventário — Ativos ──
+    match /ativos/{doc} {
+      allow read, write: if true;
+    }
+    // ── Inventário — Insumos ──
+    match /insumos/{doc} {
+      allow read, write: if true;
+    }
+    // ── Inventário — Movimentações de Insumos ──
+    match /insumos_mov/{doc} {
+      allow read, write: if true;
+    }
+    // ── Comunicados ──
+    match /comunicados/{doc} {
+      allow read, write: if true;
+    }
+    // ── Configurações (SLA, versão do sistema, etc.) ──
+    match /config/{doc} {
+      allow read, write: if true;
+    }
+    // ── Justificativas de Estouro de SLA ──
+    match /sla_justificativas/{doc} {
+      allow read, write: if true;
+    }
+    // ── Templates de Chamado ──
+    match /templates/{doc} {
+      allow read, write: if true;
+    }
+    // ── Setores ──
+    match /setores/{doc} {
+      allow read, write: if true;
+    }
+    // ── Metadados internos (contador de chamados: meta/counters) ──
+    match /meta/{doc} {
+      allow read, write: if true;
+    }
+    // ── Painéis — layout de widgets por usuário ──
+    match /widgets_usuario/{doc} {
+      allow read, write: if true;
+    }
+    // ── Módulo de Rotinas ──
+    match /rotinas_servidor/{id} {
+      allow read, write: if true;
+    }
+    match /rotinas_impressoras/{id} {
+      allow read, write: if true;
+    }
+    match /rotinas_cftv/{id} {
+      allow read, write: if true;
+    }
+    match /rotinas_config/{doc} {
+      allow read, write: if true;
+    }
+    // ── Módulo Comercial (congelado, em uso até a migração) ──
+    match /obras/{id} {
+      allow read, write: if true;
+    }
+    match /avisos/{id} {
+      allow read, write: if true;
+    }
+    match /caixas/{id} {
+      allow read, write: if true;
+    }
+    // ── Módulo de Infraestrutura ──
+    match /infra_tipos/{doc} {
+      allow read, write: if true;
+    }
+    match /infra_equipamentos/{doc} {
+      allow read, write: if true;
+    }
+    // ── Bloquear qualquer outra coleção não listada ──
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -21,6 +21,10 @@ let matActiveId = null;
 let matJustifCallback = null;
 let matPage = 1;
 const MAT_PER_PAGE = 20; // 5 colunas × 4 linhas
+let matViewArq = false;  // true = exibindo a lista de Arquivados
+
+// Status finais que podem ser arquivados (igual aos Chamados: só o que já terminou)
+const MAT_ARQUIVAVEIS = ['entregue', 'cancelado', 'recusado'];
 
 // ── Mapa de status (nome diferente de MAT_STATUS que existe no state.js) ──
 const MATERIAIS_STATUS = {
@@ -110,6 +114,7 @@ async function _initMateriaisPage() {
 
   if (typeof initModPai === 'function') initModPai('materiais');
 
+  _matArqCSS();
   matLoadMaterials();
 }
 
@@ -173,11 +178,13 @@ async function matGetNextNumber() {
 
 function matUpdateStats() {
   const s = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  s('mat-stat-solicitados', matMaterials.filter(m => m.status === 'solicitado').length);
-  s('mat-stat-andamento', matMaterials.filter(m => ['visto', 'reservado'].includes(m.status)).length);
-  s('mat-stat-em-compra', matMaterials.filter(m => m.status === 'em-compra').length);
-  s('mat-stat-entregues', matMaterials.filter(m => m.status === 'entregue').length);
-  s('mat-stat-cancelados', matMaterials.filter(m => ['cancelado', 'recusado'].includes(m.status)).length);
+  // Contadores consideram só os pedidos ativos (arquivados ficam de fora)
+  const ativos = matMaterials.filter(m => !m.arquivado);
+  s('mat-stat-solicitados', ativos.filter(m => m.status === 'solicitado').length);
+  s('mat-stat-andamento', ativos.filter(m => ['visto', 'reservado'].includes(m.status)).length);
+  s('mat-stat-em-compra', ativos.filter(m => m.status === 'em-compra').length);
+  s('mat-stat-entregues', ativos.filter(m => m.status === 'entregue').length);
+  s('mat-stat-cancelados', ativos.filter(m => ['cancelado', 'recusado'].includes(m.status)).length);
 }
 
 // ───────────────────────────────────────────
@@ -244,12 +251,11 @@ function matOnSearch(val) {
 //  RENDER CARDS
 // ───────────────────────────────────────────
 
-function matRenderCards() {
-  const grid = document.getElementById('mat-grid');
-  if (!grid) return;
-
-  let list = [...matMaterials];
-  if (matFilter !== 'all') list = list.filter(m => m.status === matFilter);
+// Lista conforme a visão atual (ativos ou arquivados), filtro de status e busca.
+// Fonte única para o render e para a paginação.
+function _matListaFiltrada() {
+  let list = matMaterials.filter(m => !!m.arquivado === matViewArq);
+  if (!matViewArq && matFilter !== 'all') list = list.filter(m => m.status === matFilter);
   if (matSearch) {
     list = list.filter(m =>
       (m.title || '').toLowerCase().includes(matSearch) ||
@@ -258,6 +264,20 @@ function matRenderCards() {
       (m.requesterName || '').toLowerCase().includes(matSearch)
     );
   }
+  if (matViewArq) {
+    // Arquivados: mais recentes primeiro (pela data de arquivamento)
+    const t = m => _matToDate(m.arquivadoEm)?.getTime() || 0;
+    list.sort((a, b) => t(b) - t(a));
+  }
+  return list;
+}
+
+function matRenderCards() {
+  const grid = document.getElementById('mat-grid');
+  if (!grid) return;
+  grid.classList.toggle('mat-grid-arq', matViewArq);
+
+  const list = _matListaFiltrada();
 
   const total = list.length;
   const totalPages = Math.max(1, Math.ceil(total / MAT_PER_PAGE));
@@ -276,14 +296,14 @@ function matRenderCards() {
           <path d="M12 22V12"/>
           <path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/>
         </svg></div>
-        <div class="mat-empty-text">Nenhuma solicitação encontrada</div>
-        <div class="mat-empty-hint">Tente outro filtro ou crie uma nova solicitação</div>
+        <div class="mat-empty-text">${matViewArq ? 'Nenhum material arquivado' : 'Nenhuma solicitação encontrada'}</div>
+        <div class="mat-empty-hint">${matViewArq ? 'Arquive pedidos entregues, cancelados ou recusados' : 'Tente outro filtro ou crie uma nova solicitação'}</div>
       </div>`;
     matRenderPagination(0, 1);
     return;
   }
 
-  grid.innerHTML = paged.map(matBuildCard).join('');
+  grid.innerHTML = matViewArq ? _matBuildArqList(paged) : paged.map(matBuildCard).join('');
   matRenderPagination(total, totalPages);
 }
 
@@ -342,13 +362,7 @@ function matRenderPagination(total, totalPages) {
 }
 
 function matGoToPage(page) {
-  const totalPages = Math.ceil(
-    matMaterials.filter(m =>
-      (matFilter === 'all' || m.status === matFilter) &&
-      (!matSearch || (m.title || '').toLowerCase().includes(matSearch) ||
-        (m.number || '').toLowerCase().includes(matSearch))
-    ).length / MAT_PER_PAGE
-  );
+  const totalPages = Math.ceil(_matListaFiltrada().length / MAT_PER_PAGE);
   if (page < 1 || page > totalPages) return;
   matPage = page;
   matRenderCards();
@@ -551,6 +565,8 @@ function matRenderDetail(m) {
       ${dateStr ? matMetaItem('Necessário até', dateStr) : ''}
       ${matMetaItem('Criado em', criado)}
       ${m.attendantName ? matMetaItem('Atendente', matCapitalize(m.attendantName)) : ''}
+      ${_matDataEntrega(m) ? matMetaItem('Entregue em', _matDataEntrega(m)) : ''}
+      ${m.arquivado ? matMetaItem('Arquivado em', `${_matFmtData(m.arquivadoEm) || '—'}${m.arquivadoPor ? ' · ' + matCapitalize(m.arquivadoPor) : ''}`) : ''}
       ${m.justification ? matMetaItem('Justificativa', m.justification, true) : ''}
     `;
   }
@@ -600,6 +616,12 @@ function matBuildActions(m) {
     // ag-confirm: atendente só aguarda — quem confirma é o solicitante
     if (['proc-troca', 'garantia'].includes(s)) {
       btns.push(matActionBtn('Retornar p/ Em Compra', 'em-compra', '#eab308', 'shopping-cart'));
+    }
+    // Arquivar: só status finais; arquivado pode voltar
+    if (m.arquivado) {
+      btns.push(`<button class="mat-action-btn" style="--btn-color:#64748b" onclick="matDesarquivar('${m.id}')">Desarquivar</button>`);
+    } else if (MAT_ARQUIVAVEIS.includes(s)) {
+      btns.push(`<button class="mat-action-btn" style="--btn-color:#64748b" onclick="matArquivar('${m.id}')">Arquivar</button>`);
     }
   }
 
@@ -702,6 +724,16 @@ async function matTransitionStatus(id, newStatus, actionLabel, justification = n
 
   if (justification) updates.justification = justification;
 
+  // Data da entrega (exibida em Arquivados)
+  if (newStatus === 'entregue') updates.entregueEm = firebase.firestore.FieldValue.serverTimestamp();
+
+  // Pedido arquivado que volta a andar (troca/garantia) sai dos Arquivados
+  if (m.arquivado && !MAT_ARQUIVAVEIS.includes(newStatus)) {
+    updates.arquivado = false;
+    updates.arquivadoEm = null;
+    updates.arquivadoPor = null;
+  }
+
   const isAttAction = ['visto', 'reservado', 'em-compra', 'ag-confirm', 'entregue', 'recusado'].includes(newStatus);
   if (isAttAction && !m.attendantName) {
     updates.attendantName = currentUser.username;
@@ -770,6 +802,154 @@ function matRenderHistory(m) {
       </div>
     </div>`;
   }).join('');
+}
+
+// ───────────────────────────────────────────
+//  ARQUIVADOS
+// ───────────────────────────────────────────
+
+function matToggleArquivados() {
+  matViewArq = !matViewArq;
+  matPage = 1;
+  const btn = document.getElementById('mat-arq-btn');
+  if (btn) btn.classList.toggle('active', matViewArq);
+  // Na visão de arquivados o filtro de status não se aplica
+  const dd = document.getElementById('mat-status-dropdown-wrap');
+  if (dd) dd.style.display = matViewArq ? 'none' : '';
+  matRenderCards();
+}
+
+function _matToDate(v) {
+  if (!v) return null;
+  if (v.toDate) return v.toDate();
+  const d = new Date(v);
+  return isNaN(d) ? null : d;
+}
+
+function _matFmtData(v) {
+  const d = _matToDate(v);
+  return d ? d.toLocaleDateString('pt-BR') : '';
+}
+
+// Data da entrega: campo entregueEm (novos) ou a linha "Entrega confirmada" do histórico (antigos)
+function _matDataEntrega(m) {
+  if (m.status !== 'entregue' && !m.entregueEm) return '';
+  if (m.entregueEm) return _matFmtData(m.entregueEm);
+  const h = [...(m.history || [])].reverse().find(e => (e.action || '').startsWith('Entrega confirmada'));
+  return h?.ts ? String(h.ts).split(',')[0].trim() : '';
+}
+
+function _matHistEntry(action) {
+  const now = new Date();
+  return {
+    action,
+    user: matCapitalize(currentUser?.username || 'Sistema'),
+    role: currentUser?.isSuperAdmin ? 'superadmin' : (currentUser?.role || 'requester'),
+    ts: now.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  };
+}
+
+function _matEhAtendente() {
+  return currentUser?.role === 'attendant' || currentUser?.isAdmin || currentUser?.isSuperAdmin;
+}
+
+async function matArquivar(id) {
+  const m = matMaterials.find(x => x.id === id);
+  if (!m || !_matEhAtendente() || m.arquivado || !MAT_ARQUIVAVEIS.includes(m.status)) return;
+  try {
+    await db.collection('materials').doc(id).update({
+      arquivado: true,
+      arquivadoEm: firebase.firestore.FieldValue.serverTimestamp(),
+      arquivadoPor: currentUser.username,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      history: firebase.firestore.FieldValue.arrayUnion(_matHistEntry('Arquivado')),
+    });
+    matCloseDetail();
+    matToast(`${m.number || 'Pedido'} arquivado.`, 'success');
+  } catch (e) {
+    console.error('[Mat] Erro ao arquivar:', e);
+    matToast('Erro ao arquivar.', 'error');
+  }
+}
+
+async function matDesarquivar(id) {
+  const m = matMaterials.find(x => x.id === id);
+  if (!m || !_matEhAtendente() || !m.arquivado) return;
+  try {
+    await db.collection('materials').doc(id).update({
+      arquivado: false,
+      arquivadoEm: null,
+      arquivadoPor: null,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      history: firebase.firestore.FieldValue.arrayUnion(_matHistEntry('Desarquivado')),
+    });
+    matToast(`${m.number || 'Pedido'} desarquivado.`, 'success');
+  } catch (e) {
+    console.error('[Mat] Erro ao desarquivar:', e);
+    matToast('Erro ao desarquivar.', 'error');
+  }
+}
+
+function _matBuildArqList(itens) {
+  const podeDesarq = _matEhAtendente();
+  const ico = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`;
+  const linhas = itens.map(m => {
+    const st = MATERIAIS_STATUS[m.status] || { label: m.status, cls: 'msb-solicitado' };
+    const qtd = m.qty ? `${m.qty} ${MAT_UNITS[m.unit] || m.unitText || 'un.'}` : '—';
+    const pessoa = [matCapitalize(m.requesterName || ''), m.setor || ''].filter(Boolean).join(' · ') || '—';
+    return `
+      <div class="mat-arq-row" onclick="matOpenDetail('${m.id}')">
+        <span class="mat-arq-num">${matEsc(m.number || '—')}</span>
+        <span class="mat-arq-tit" title="${matEsc(m.title || '')}">${matEsc(m.title || 'Sem título')}</span>
+        <span class="mat-arq-qtd">${matEsc(qtd)}</span>
+        <span class="mat-arq-pes" title="${matEsc(pessoa)}">${matEsc(pessoa)}</span>
+        <span><span class="mat-status-badge ${st.cls}">● ${st.label}</span></span>
+        <span class="mat-arq-dt">${_matDataEntrega(m) || '—'}</span>
+        <span class="mat-arq-dt">${_matFmtData(m.arquivadoEm) || '—'}</span>
+        <span class="mat-arq-acao">${podeDesarq
+          ? `<button class="mat-arq-unarq" title="Desarquivar" onclick="event.stopPropagation();matDesarquivar('${m.id}')">${ico}</button>`
+          : ''}</span>
+      </div>`;
+  }).join('');
+  return `
+    <div class="mat-arq-list">
+      <div class="mat-arq-row mat-arq-head">
+        <span>Nº</span><span>Material</span><span>Qtd</span><span>Solicitante</span>
+        <span>Status</span><span>Entregue em</span><span>Arquivado em</span><span></span>
+      </div>
+      ${linhas}
+    </div>`;
+}
+
+function _matArqCSS() {
+  if (document.getElementById('mat-arq-style')) return;
+  const st = document.createElement('style');
+  st.id = 'mat-arq-style';
+  st.textContent = `
+.mat-arq-btn{display:inline-flex;align-items:center;gap:.45rem;background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:.45rem .9rem;font-size:.78rem;font-family:var(--font-mono);color:var(--text);cursor:pointer;transition:all .15s;white-space:nowrap}
+.mat-arq-btn:hover{border-color:var(--accent);color:var(--accent)}
+.mat-arq-btn.active{background:#fef2f2;border-color:var(--accent);color:var(--accent)}
+body.dark-mode .mat-arq-btn.active{background:#7f1d1d20}
+.mat-grid.mat-grid-arq{display:block}
+.mat-arq-list{background:var(--surface);border:1px solid var(--border2);border-radius:10px;overflow:hidden}
+.mat-arq-row{display:grid;grid-template-columns:90px minmax(140px,2fr) 80px minmax(120px,1.4fr) 130px 100px 100px 40px;gap:.75rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid var(--border2);font-size:.78rem;color:var(--text);cursor:pointer;transition:background .12s}
+.mat-arq-row:last-child{border-bottom:none}
+.mat-arq-row:not(.mat-arq-head):hover{background:var(--surface2)}
+.mat-arq-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mat-arq-head{cursor:default;background:var(--surface2);font-size:.62rem;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.mat-arq-num{font-family:var(--font-mono);font-weight:700;color:var(--muted)}
+.mat-arq-tit{font-weight:700}
+.mat-arq-qtd,.mat-arq-dt{font-family:var(--font-mono);font-size:.74rem;color:var(--muted)}
+.mat-arq-pes{color:var(--muted)}
+.mat-arq-acao{display:flex;justify-content:flex-end}
+.mat-arq-unarq{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border2);border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;transition:all .15s}
+.mat-arq-unarq:hover{border-color:var(--accent);color:var(--accent)}
+@media (max-width:1000px){
+  .mat-arq-row{grid-template-columns:80px minmax(120px,2fr) 120px 100px 40px}
+  .mat-arq-row>span:nth-child(3),.mat-arq-row>span:nth-child(4),.mat-arq-row>span:nth-child(7){display:none}
+}`;
+  document.head.appendChild(st);
 }
 
 // ───────────────────────────────────────────

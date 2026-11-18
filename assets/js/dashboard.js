@@ -149,7 +149,7 @@ function _renderAvisos() {
         if (a.type === 'obra') return _renderObraCard(a, me);
         const canEdit = a.autor === me;
         const canMover = a.escopo === 'time' ? true : (a.autor === me);
-        const canDel = a.escopo === 'pessoal' ? a.autor === me : (gestor || a.autor === me);
+        const canDel = a.escopo === 'pessoal' ? a.autor === me : gestor;
         const tag = a.escopo === 'time' ? 'Time' : 'Pessoal';
         return `<div class="cpain-postit" data-id="${a.id}" style="left:${a.x || 16}px;top:${a.y || 16}px;background:${a.cor || CORES_AVISO[0]};">
           <div class="cpain-postit-head" data-drag="${canMover ? '1' : '0'}">
@@ -560,7 +560,6 @@ async function _initDashboardModulo() {
 
     // Cabeçalho + abas + widgets (nav unificada em ui.js)
     montarSubmodTabs('submod-tabs', escopo, 'painel', user);
-    if (typeof montarBotaoAcessos === 'function') montarBotaoAcessos(user, escopo);
     if (escopo === 'comercial') {
         document.getElementById('dash-content').style.display = '';
         renderPainelComercial();

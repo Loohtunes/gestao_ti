@@ -5,8 +5,8 @@ let configEditingId = null;
 let configUsersPage = 1;
 const CONFIG_USERS_PER_PAGE = 30; // 10 por coluna × 3 colunas
 
-// (A lista de módulos/abas agora vive em ui.js: MODULOS_PAI e ACESSOS_POR_MODULO —
-//  fonte única, compartilhada com a navegação e o modal de acessos do módulo.)
+// (A lista de módulos/abas vive em ui.js: MODULOS_PAI, ACESSOS_POR_MODULO e ABAS_MODULO —
+//  fonte única, compartilhada com a navegação e a tela do usuário.)
 
 // ── Inicializar ──
 async function initConfiguracoes() {
@@ -34,24 +34,27 @@ async function initConfiguracoes() {
   const syncFab = document.getElementById('sync-fab-nav');
   if (syncFab) syncFab.style.display = user.isSuperAdmin ? 'inline-flex' : 'none';
 
-  // Aba Administração — apenas SuperAdmin
-  const adminTab = document.getElementById('tab-administracao');
-  if (adminTab) adminTab.style.display = user.isSuperAdmin ? 'flex' : 'none';
-
-  // Aba Acessos (concessão de MÓDULO) — apenas SuperAdmin
-  const acessosTab = document.getElementById('tab-acessos');
-  if (acessosTab) acessosTab.style.display = user.isSuperAdmin ? 'flex' : 'none';
+  // Abas SLA / Servidores / Sistema — apenas SuperAdmin
+  ['tab-sla', 'tab-servidores', 'tab-sistema'].forEach(id => {
+    const t = document.getElementById(id);
+    if (t) t.style.display = user.isSuperAdmin ? '' : 'none';
+  });
 
   // Migração: grava o campo `modulos` para usuários antigos (derivado dos acessos).
   if (user.isSuperAdmin) _migrarModulosUsuarios();
+
+  _uaCSS();
+  _admCSS();
 
   openTab('usuarios');
 }
 
 // ── Abas ──
+const _ABAS_SO_SA = ['sla', 'servidores', 'sistema'];
+
 function openTab(tab) {
-  // Bloquear aba Administração para não-SuperAdmin
-  if (tab === 'administracao' && !configCurrentUser?.isSuperAdmin) return;
+  // Abas SLA / Servidores / Sistema: só Super Admin
+  if (_ABAS_SO_SA.includes(tab) && !configCurrentUser?.isSuperAdmin) return;
 
   document.querySelectorAll('.config-tab').forEach(t =>
     t.classList.toggle('active', t.dataset.tab === tab));
@@ -59,38 +62,113 @@ function openTab(tab) {
     p.classList.toggle('active', p.id === 'panel-' + tab));
 
   if (tab === 'usuarios') renderConfigUsers();
-  if (tab === 'acessos') renderAccessTable();
-  if (tab === 'administracao') renderAdministracao();
   if (tab === 'setores') renderSetores();
-  if (tab === 'sla') renderSlaPanel();
-  if (tab === 'firebase') renderFirebaseInfo();
   if (tab === 'templates') renderTemplates();
+  if (tab === 'sla') renderSlaPanel();
+  if (tab === 'servidores') renderServidoresAdmin();
+  if (tab === 'sistema') renderFirebaseInfo();
 }
 
-async function renderAdministracao() {
-  const panel = document.getElementById('panel-administracao');
-  if (!panel) return;
-  panel.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:2.5rem;">
-      <div id="admin-servidores-section"></div>
-      <div id="admin-sla-section"></div>
-      <div style="border-top:1px solid var(--border);padding-top:2rem;" id="admin-firebase-section"></div>
+// ── Ícones e cabeçalho de seção (abas do Super Admin) ──
+const _ADM_ICO = {
+  relogio: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/>',
+  servidor: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  disco: '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
+  lixo: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  mais: '<line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>',
+  salvar: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  chama: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  banco: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+  frasco: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
+  foguete: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
+  pessoas: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  link: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+};
+function _admIco(nome, tam) {
+  const t = tam || 14;
+  return `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">${_ADM_ICO[nome] || ''}</svg>`;
+}
+function _admEsc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function _admSecHead(ico, titulo, sub, acao) {
+  return `
+    <div class="adm-sec-head">
+      <div>
+        <div class="adm-sec-title">${_admIco(ico)} ${titulo}</div>
+        ${sub ? `<div class="adm-sec-sub">${sub}</div>` : ''}
+      </div>
+      ${acao || ''}
     </div>`;
+}
 
-  renderServidoresAdmin();
-
-  const origSla = document.getElementById('panel-sla');
-  const origFb = document.getElementById('panel-firebase');
-  if (!origSla) { const f = document.createElement('div'); f.id = 'panel-sla'; f.style.display = 'none'; document.body.appendChild(f); }
-  if (!origFb) { const f = document.createElement('div'); f.id = 'panel-firebase'; f.style.display = 'none'; document.body.appendChild(f); }
-  await renderSlaPanel();
-  await renderFirebaseInfo();
-  const slaEl = document.getElementById('panel-sla');
-  const fbEl = document.getElementById('panel-firebase');
-  const slaTarget = document.getElementById('admin-sla-section');
-  const fbTarget = document.getElementById('admin-firebase-section');
-  if (slaEl && slaTarget) slaTarget.innerHTML = slaEl.innerHTML;
-  if (fbEl && fbTarget) fbTarget.innerHTML = fbEl.innerHTML;
+function _admCSS() {
+  if (document.getElementById('adm-style')) return;
+  const st = document.createElement('style');
+  st.id = 'adm-style';
+  st.textContent = `
+.adm-sec{display:flex;flex-direction:column;gap:1rem;margin-bottom:2rem}
+.adm-sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-bottom:.75rem;border-bottom:1px solid var(--border)}
+.adm-sec-title{display:flex;align-items:center;gap:.5rem;font-size:.92rem;font-weight:800;color:var(--text)}
+.adm-sec-sub{font-size:.72rem;font-family:var(--font-mono);color:var(--muted);margin-top:.2rem}
+.adm-vazio{font-size:.78rem;font-family:var(--font-mono);color:var(--muted);padding:1.5rem;text-align:center;border:1px dashed var(--border2);border-radius:10px;grid-column:1/-1}
+.adm-vazio-sm{font-size:.72rem;color:var(--muted)}
+.adm-btn{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .9rem;border-radius:8px;font-size:.78rem;font-weight:700;font-family:var(--font-display);cursor:pointer;white-space:nowrap;text-decoration:none;transition:all .15s;border:1px solid transparent}
+.adm-btn-pri{background:var(--accent);color:#fff}
+.adm-btn-pri:hover{filter:brightness(1.08)}
+.adm-btn-sec{background:var(--surface);color:var(--text);border-color:var(--border2)}
+.adm-btn-sec:hover{border-color:var(--accent);color:var(--accent)}
+.adm-icon-btn{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;transition:all .15s;flex-shrink:0}
+.adm-icon-btn.adm-danger:hover{color:#ef4444;border-color:#ef444455;background:#ef444410}
+.adm-novo{display:flex;gap:.5rem;align-items:center}
+.adm-input{width:220px;height:36px;padding:.4rem .7rem;font-size:.8rem}
+.adm-mono{font-family:var(--font-mono)}
+/* SLA */
+.adm-sla-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;max-width:900px}
+.adm-sla-card{background:var(--surface);border:1px solid var(--border2);border-top:3px solid var(--sla-cor);border-radius:10px;padding:.85rem 1rem;display:flex;flex-direction:column;gap:.6rem}
+.adm-sla-lbl{display:flex;align-items:center;gap:.45rem;font-size:.82rem;font-weight:700;color:var(--text)}
+.adm-sla-val{display:flex;align-items:baseline;gap:.4rem}
+.adm-sla-val span{font-size:.72rem;font-family:var(--font-mono);color:var(--muted)}
+.adm-sla-input{width:80px;font-size:1.5rem;font-weight:800;font-family:var(--font-display);color:var(--text);background:transparent;border:none;border-bottom:2px solid var(--border2);padding:.1rem 0;outline:none;transition:border-color .15s}
+.adm-sla-input:focus{border-bottom-color:var(--sla-cor)}
+.adm-sla-input:disabled{opacity:.6}
+/* Servidores */
+.adm-srv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
+.adm-srv-card{background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:1rem;display:flex;flex-direction:column;gap:.85rem}
+.adm-srv-head{display:flex;align-items:center;gap:.5rem}
+.adm-srv-ico{display:flex;color:var(--accent)}
+.adm-srv-nome{flex:1;min-width:0;font-size:.9rem;font-weight:800;font-family:var(--font-display);color:var(--text);background:transparent;border:1px solid transparent;border-radius:6px;padding:.25rem .45rem;outline:none;transition:all .15s}
+.adm-srv-nome:hover{border-color:var(--border2)}
+.adm-srv-nome:focus{border-color:var(--accent);background:var(--surface2)}
+.adm-discos{display:flex;flex-wrap:wrap;gap:.4rem;min-height:28px;align-items:center}
+.adm-disco{display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .3rem .25rem .55rem;background:var(--surface2);border:1px solid var(--border2);border-radius:999px;font-size:.74rem;color:var(--text)}
+.adm-disco b{font-family:var(--font-mono)}
+.adm-disco span{color:var(--muted);font-family:var(--font-mono)}
+.adm-disco-x{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:none;background:transparent;color:var(--muted);cursor:pointer}
+.adm-disco-x:hover{color:#ef4444;background:#ef444415}
+.adm-disco-novo{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;padding-top:.75rem;border-top:1px dashed var(--border2)}
+.adm-mini{height:32px;padding:0 .5rem;font-size:.76rem;font-family:var(--font-mono);background:var(--surface2);border:1px solid var(--border2);border-radius:7px;color:var(--text);outline:none}
+.adm-mini:focus{border-color:var(--accent)}
+.adm-mini-num{width:105px}
+.adm-disco-novo .adm-btn{height:32px;padding:0 .75rem}
+/* Sistema */
+.adm-sis-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;max-width:900px}
+.adm-sis-card{background:var(--surface);border:1px solid var(--border2);border-radius:10px;padding:.85rem 1rem;display:flex;flex-direction:column;gap:.45rem;min-width:0}
+.adm-sis-lbl{display:flex;align-items:center;gap:.35rem;font-size:.65rem;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.adm-sis-val{display:flex;align-items:center;gap:.5rem;font-size:.9rem;font-weight:700;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-sis-val .config-firebase-dot{margin:0;flex-shrink:0}
+.adm-amb{display:inline-flex;align-items:center;gap:.35rem;font-size:.75rem;font-weight:700;padding:.2rem .55rem;border-radius:999px}
+.adm-amb.dev{background:#f59e0b18;color:#d97706;border:1px solid #f59e0b55}
+.adm-amb.prod{background:#22c55e18;color:#16a34a;border:1px solid #22c55e55}
+@media (max-width:900px){
+  .adm-sla-grid,.adm-sis-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .adm-input{width:100%}
+  .adm-novo{width:100%}
+}`;
+  document.head.appendChild(st);
 }
 
 // ── Gerenciamento de Servidores (SuperAdmin) ──
@@ -104,24 +182,20 @@ async function loadServidoresAdmin() {
 }
 
 function renderServidoresAdmin() {
-  const el = document.getElementById('admin-servidores-section');
+  const el = document.getElementById('panel-servidores');
   if (!el) return;
   el.innerHTML = `
-    <div>
-      <div style="font-size:0.72rem;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.1em;color:var(--muted);margin-bottom:1rem;display:flex;align-items:center;gap:0.5rem;">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/></svg>
-        Servidores Monitorados
-      </div>
-      <div id="admin-servidores-list" style="display:flex;flex-wrap:wrap;gap:1rem;margin-bottom:1rem;"></div>
-      <div style="background:var(--surface2);border:1px solid var(--border2);border-radius:10px;padding:1rem;">
-        <div style="font-size:0.65rem;font-family:var(--font-mono);text-transform:uppercase;color:var(--muted);margin-bottom:0.6rem;">Novo servidor</div>
-        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
-          <input type="text" id="new-srv-nome" class="form-input" style="flex:1;min-width:140px;padding:0.4rem 0.7rem;" placeholder="Nome (ex: Servidor Produção)">
-          <button class="btn-primary" onclick="addServidorAdmin()" style="padding:0.4rem 1rem;font-size:0.82rem;white-space:nowrap;">+ Adicionar</button>
-        </div>
+    <div class="adm-sec">
+      ${_admSecHead('servidor', 'Servidores monitorados', 'Usados no checklist de Rotinas',
+    `<div class="adm-novo">
+          <input type="text" id="new-srv-nome" class="form-input adm-input" placeholder="Nome do servidor"
+            onkeydown="if(event.key==='Enter')addServidorAdmin()">
+          <button class="adm-btn adm-btn-pri" onclick="addServidorAdmin()">${_admIco('mais', 13)} Adicionar</button>
+        </div>`)}
+      <div id="admin-servidores-list" class="adm-srv-grid">
+        <div class="adm-vazio">Carregando…</div>
       </div>
     </div>`;
-  renderServidoresAdminList();
   loadServidoresAdmin().then(renderServidoresAdminList);
 }
 
@@ -129,55 +203,39 @@ function renderServidoresAdminList() {
   const el = document.getElementById('admin-servidores-list');
   if (!el) return;
   if (!_adminServidores.length) {
-    el.innerHTML = '<div style="font-size:0.78rem;color:var(--muted);padding:0.4rem 0;width:100%;">Nenhum servidor cadastrado.</div>';
+    el.innerHTML = '<div class="adm-vazio">Nenhum servidor cadastrado.</div>';
     return;
   }
+  const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l => l + ':');
   el.innerHTML = _adminServidores.map(s => {
     const discos = s.discos || [];
     return `
-    <div style="background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:1rem;width:100%;max-width:380px;display:flex;flex-direction:column;gap:0.75rem;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
-        <div style="display:flex;align-items:center;gap:0.5rem;flex:1;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
-          <input id="srv-edit-nome-${s.id}" value="${s.nome}" class="form-input"
-            style="font-weight:700;font-size:0.85rem;padding:0.2rem 0.5rem;border:1px solid transparent;background:transparent;flex:1;"
-            onfocus="this.style.borderColor='var(--accent)';this.style.background='var(--surface2)'"
-            onblur="this.style.borderColor='transparent';this.style.background='transparent';saveServidorNome('${s.id}')">
-        </div>
-        <button onclick="removeServidorAdmin('${s.id}')" title="Remover servidor"
-          style="background:none;border:none;cursor:pointer;color:var(--muted);padding:0.2rem;border-radius:4px;flex-shrink:0;"
-          onmouseover="this.style.color='#ef4444'" onmouseout="this.style.color='var(--muted)'">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-        </button>
+    <div class="adm-srv-card">
+      <div class="adm-srv-head">
+        <span class="adm-srv-ico">${_admIco('servidor', 15)}</span>
+        <input id="srv-edit-nome-${s.id}" value="${_admEsc(s.nome || '')}" class="adm-srv-nome" title="Clique para renomear"
+          onblur="saveServidorNome('${s.id}')" onkeydown="if(event.key==='Enter')this.blur()">
+        <button class="adm-icon-btn adm-danger" onclick="removeServidorAdmin('${s.id}')" title="Remover servidor">${_admIco('lixo', 14)}</button>
       </div>
-      <div style="display:flex;flex-direction:column;gap:0.35rem;">
-        ${discos.map(d => `
-        <div style="display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0.6rem;background:var(--surface2);border-radius:6px;font-size:0.78rem;">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="10" ry="5"/><path d="M2 12c0 2.76 4.48 5 10 5s10-2.24 10-5"/></svg>
-          <span style="font-weight:600;font-family:var(--font-mono);min-width:28px;">${d.nome}</span>
-          <span style="color:var(--muted);">${d.total} ${d.unidade || "GB"}</span>
-          <button onclick="removeDiscoAdmin('${s.id}','${d.id}')"
-            style="background:none;border:none;cursor:pointer;color:var(--muted);margin-left:auto;padding:0.1rem;line-height:1;"
-            onmouseover="this.style.color='#ef4444'" onmouseout="this.style.color='var(--muted)'" title="Remover disco">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>`).join("")}
-        ${!discos.length ? '<div style="font-size:0.72rem;color:var(--muted);">Nenhum disco cadastrado.</div>' : ""}
+      <div class="adm-discos">
+        ${discos.length ? discos.map(d => `
+          <span class="adm-disco">
+            ${_admIco('disco', 12)}
+            <b>${_admEsc(d.nome || '')}</b>
+            <span>${d.total} ${d.unidade || 'GB'}</span>
+            <button class="adm-disco-x" onclick="removeDiscoAdmin('${s.id}','${d.id}')" title="Remover disco">${_admIco('x', 11)}</button>
+          </span>`).join('') : '<span class="adm-vazio-sm">Nenhum disco cadastrado.</span>'}
       </div>
-      <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:0.6rem;">
-        <select id="new-disco-nome-${s.id}"
-          style="width:75px;padding:0.3rem 0.4rem;font-size:0.75rem;font-family:var(--font-mono);background:var(--surface2);border:1px solid var(--border2);border-radius:5px;color:var(--text);outline:none;">
-          ${['A:', 'B:', 'C:', 'D:', 'E:', 'F:', 'G:', 'H:', 'I:', 'J:', 'K:', 'L:', 'M:', 'N:', 'O:', 'P:', 'Q:', 'R:', 'S:', 'T:', 'U:', 'V:', 'W:', 'X:', 'Y:', 'Z:'].map(l => `<option value="${l}"${l === 'C:' ? ' selected' : ''}>${l}</option>`).join('')}
+      <div class="adm-disco-novo">
+        <select id="new-disco-nome-${s.id}" class="adm-mini">
+          ${letras.map(l => `<option value="${l}"${l === 'C:' ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
-        <input type="number" placeholder="Capacidade" id="new-disco-total-${s.id}"
-          style="width:90px;padding:0.3rem 0.5rem;font-size:0.75rem;background:var(--surface2);border:1px solid var(--border2);border-radius:5px;color:var(--text);outline:none;">
-        <select id="new-disco-unidade-${s.id}"
-          style="padding:0.3rem 0.4rem;font-size:0.75rem;background:var(--surface2);border:1px solid var(--border2);border-radius:5px;color:var(--text);outline:none;">
+        <input type="number" min="1" placeholder="Capacidade" id="new-disco-total-${s.id}" class="adm-mini adm-mini-num">
+        <select id="new-disco-unidade-${s.id}" class="adm-mini">
           <option value="GB">GB</option>
           <option value="TB">TB</option>
         </select>
-        <button onclick="addDiscoAdmin('${s.id}')"
-          style="padding:0.3rem 0.6rem;font-size:0.72rem;background:var(--accent);color:#fff;border:none;border-radius:5px;cursor:pointer;white-space:nowrap;">+ Disco</button>
+        <button class="adm-btn adm-btn-sec" onclick="addDiscoAdmin('${s.id}')">${_admIco('mais', 12)} Disco</button>
       </div>
     </div>`;
   }).join('');
@@ -206,7 +264,6 @@ async function addDiscoAdmin(srvId) {
   if (!srv.discos) srv.discos = [];
   srv.discos.push({ id: 'disco' + Date.now(), nome, total, unidade });
   await db.collection('rotinas_config').doc('servidores').set({ lista: _adminServidores });
-  document.getElementById(`new-disco-nome-${srvId}`).value = '';
   document.getElementById(`new-disco-total-${srvId}`).value = '';
   renderServidoresAdminList();
   showConfigNotification('Disco adicionado! ✅', 'success');
@@ -252,9 +309,7 @@ const SLA_DEFAULTS = {
 async function renderSlaPanel() {
   const panel = document.getElementById('panel-sla');
   if (!panel) return;
-
-  const isSuperAdmin = currentUser?.isSuperAdmin;
-  const isAdmin = currentUser?.isAdmin || isSuperAdmin;
+  const isSuperAdmin = !!configCurrentUser?.isSuperAdmin;
 
   // Carregar config atual do Firestore (ou usar defaults)
   let slaConfig = {};
@@ -263,65 +318,30 @@ async function renderSlaPanel() {
     slaConfig = doc.exists ? doc.data() : {};
   } catch (e) { slaConfig = {}; }
 
-  panel.innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;max-width:860px;">
-
-      <!-- Configuração de tempos -->
-      <div>
-        <div class="sla-section-title">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          Tempos por Prioridade
-        </div>
-        <div style="font-size:0.72rem;color:var(--muted);font-family:var(--font-mono);margin-bottom:1rem;">
-          ${isSuperAdmin ? 'Apenas SuperAdmin pode alterar os tempos.' : 'Somente SuperAdmin pode editar esta configuração.'}
-        </div>
-        <div style="display:flex;flex-direction:column;gap:0.5rem;" id="sla-prio-list">
-          ${Object.entries(SLA_DEFAULTS).map(([key, def]) => {
-    const saved = slaConfig[key] || {};
-    const hours = saved.hours ?? def.hours;
+  const cards = Object.entries(SLA_DEFAULTS).map(([key, def]) => {
+    const hours = (slaConfig[key] || {}).hours ?? def.hours;
     return `
-              <div class="sla-prio-row">
-                <div style="display:flex;align-items:center;gap:0.5rem;flex:1;">
-                  ${def.icon}
-                  <span style="font-size:0.82rem;font-weight:700;color:var(--text);">${def.label}</span>
-                </div>
-                <div style="display:flex;align-items:center;gap:0.4rem;">
-                  <input type="number" id="sla-input-${key}" class="sla-time-input"
-                    value="${hours}" min="1" max="720"
-                    ${isSuperAdmin ? '' : 'disabled'}
-                    style="border-color:${def.color}22;">
-                  <span style="font-size:0.72rem;color:var(--muted);font-family:var(--font-mono);">horas</span>
-                </div>
-              </div>`;
-  }).join('')}
+      <div class="adm-sla-card" style="--sla-cor:${def.color}">
+        <div class="adm-sla-lbl">${def.icon} ${def.label}</div>
+        <div class="adm-sla-val">
+          <input type="number" id="sla-input-${key}" class="adm-sla-input" value="${hours}" min="1" max="720" ${isSuperAdmin ? '' : 'disabled'}>
+          <span>horas</span>
         </div>
-        ${isSuperAdmin ? `
-        <div style="display:flex;justify-content:flex-end;margin-top:0.75rem;">
-          <button class="btn-save" onclick="saveSlaConfig()" style="padding:0.45rem 1.25rem;font-size:0.78rem;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            Salvar Configuração
-          </button>
-        </div>` : ''}
-      </div>
+      </div>`;
+  }).join('');
 
-      <!-- Painel de justificativas -->
-      <div>
-        <div class="sla-section-title">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-          Justificativas de Estouro
-        </div>
-        <div style="font-size:0.72rem;color:var(--muted);font-family:var(--font-mono);margin-bottom:1rem;">
-          Histórico de chamados com SLA vencido.
-        </div>
-        <div id="sla-justificativas-list">
-          <div class="sla-loading">Carregando...</div>
-        </div>
-      </div>
-
+  panel.innerHTML = `
+    <div class="adm-sec">
+      ${_admSecHead('relogio', 'Tempos por prioridade', 'Prazo de resolução dos chamados',
+    isSuperAdmin ? `<button class="adm-btn adm-btn-pri" onclick="saveSlaConfig()">${_admIco('salvar', 13)} Salvar</button>` : '')}
+      <div class="adm-sla-grid">${cards}</div>
+    </div>
+    <div class="adm-sec">
+      ${_admSecHead('doc', 'Justificativas de estouro', 'Chamados que passaram do prazo')}
+      <div id="sla-justificativas-list"><div class="adm-vazio">Carregando…</div></div>
     </div>`;
 
-  // Carregar justificativas
-  if (isAdmin || configCurrentUser?.isSuperAdmin) await renderSlaJustificativas();
+  await renderSlaJustificativas();
 }
 
 // Estado de paginação das justificativas
@@ -372,11 +392,11 @@ function _renderSlaJustPage(container) {
       day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
     }) : '—';
     const def = SLA_DEFAULTS[j.priority] || {};
-    const tipo = j.tipo === 'sobrevida' ? '⏱️ Sobrevida'
-      : j.tipo === 'escalacao_admin' ? '⬆️ Escalação'
-        : j.tipo === 'bloqueio_superadmin' ? '🔒 Bloqueio'
-          : j.tipo === 'vencimento_admin' ? '🔴 SLA Admin'
-            : '🔴 SLA';
+    const tipo = j.tipo === 'sobrevida' ? 'Sobrevida'
+      : j.tipo === 'escalacao_admin' ? 'Escalação'
+        : j.tipo === 'bloqueio_superadmin' ? 'Bloqueio'
+          : j.tipo === 'vencimento_admin' ? 'SLA Admin'
+            : 'SLA';
     return `
       <div class="sla-just-card">
         <div class="sla-just-header">
@@ -393,7 +413,7 @@ function _renderSlaJustPage(container) {
           </svg>
           ${j.responsavel || j.attendantName || '—'}
         </div>
-        <div class="sla-just-text">"${j.justificativa}"</div>
+        <div class="sla-just-text">"${_admEsc(j.justificativa || '')}"</div>
       </div>`;
   }).join('');
 
@@ -796,7 +816,7 @@ function renderConfigUsers() {
     const canEdit = configCurrentUser.isSuperAdmin || (!u.isSuperAdmin && configCurrentUser.isAdmin);
     const canRemove = configCurrentUser.isSuperAdmin && !u.isSuperAdmin;
     return `
-      <div class="config-user-card">
+      <div class="config-user-card${canEdit ? ' ua-clicavel' : ''}"${canEdit ? ` onclick="openConfigEditUser('${u.id}')" title="Abrir usuário"` : ''}>
         <div class="config-user-avatar">${(u.nome || u.username).charAt(0).toUpperCase()}</div>
         <div class="config-user-info">
           <div class="config-user-name-row">
@@ -806,8 +826,7 @@ function renderConfigUsers() {
           <div class="config-user-meta">${meta}</div>
         </div>
         <div class="config-user-actions">
-          ${canEdit ? `<button class="config-user-edit-btn" onclick="openConfigEditUser('${u.id}')">✎</button>` : ''}
-          ${canRemove ? `<button class="config-user-del-btn"  onclick="removeUser('${u.id}')">✕</button>` : ''}
+          ${canRemove ? `<button class="config-user-del-btn" title="Remover usuário" onclick="event.stopPropagation();removeUser('${u.id}')">✕</button>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -860,6 +879,7 @@ function showNewUserForm() {
   document.getElementById('config-form-title').textContent = 'Novo Usuário';
   document.getElementById('config-user-pass-input').placeholder = 'Senha (obrigatória)';
   toggleConfigAdminCheckbox();
+  _uaIniciar(null);
   document.getElementById('config-user-form-modal').classList.add('open');
 }
 
@@ -877,7 +897,7 @@ function openConfigEditUser(userId) {
   document.getElementById('config-user-pass-input').value = '';
   document.getElementById('config-user-pass-input').placeholder = 'Deixe vazio para manter a senha atual';
   document.getElementById('config-user-role-input').value = user.role;
-  // (admin agora é nomeado no modal de Acessos do módulo)
+  // (admin do T.I. é concedido na coluna Acessos desta tela — só Super Admin)
   document.getElementById('config-user-email-input').value = user.email || '';
   document.getElementById('config-user-whatsapp-input').value = user.whatsapp || '';
   document.getElementById('config-user-setor-input').value = user.setor || '';
@@ -895,6 +915,7 @@ function openConfigEditUser(userId) {
   const notice = document.getElementById('superadmin-lock-notice');
   if (notice) notice.style.display = isSA ? 'flex' : 'none';
   toggleConfigAdminCheckbox();
+  _uaIniciar(user);
   document.getElementById('config-user-form-modal').classList.add('open');
 }
 
@@ -905,6 +926,7 @@ function resetConfigUserForm() {
       if (el) el.value = '';
     });
   document.getElementById('config-user-role-input').value = 'requester';
+  document.getElementById('config-user-setor-input').value = '';
   document.getElementById('config-anydesk-no').checked = true;
   document.getElementById('config-user-anydesk-input').style.display = 'none';
   const vipInput = document.getElementById('config-user-vip-input');
@@ -913,7 +935,7 @@ function resetConfigUserForm() {
 
 function toggleConfigAdminCheckbox() {
   const vipGroup = document.getElementById('config-user-vip-group');
-  // (grupo 'admin' removido no P3 — admin agora é nomeado no modal de Acessos do módulo)
+  // (grupo 'admin' removido no P3 — admin do T.I. é concedido na coluna Acessos)
   if (vipGroup) vipGroup.style.display = configCurrentUser.isSuperAdmin ? 'flex' : 'none';
 }
 
@@ -927,29 +949,11 @@ function toggleConfigAnydeskInput() {
 function _acessosPadraoPorSetor(setor) {
   const mapa = {
     'T.I': ['chamados', 'materiais', 'inventario', 'rotinas', 'infraestrutura'],
+    'TI': ['chamados', 'materiais', 'inventario', 'rotinas', 'infraestrutura'],
     'Comercial': ['comercial'],
     'Engenharia': ['chamados'],
   };
   return mapa[setor] || ['chamados'];
-}
-
-function _confirmarResetAcessos(username, setorAnterior, setorNovo) {
-  return new Promise(resolve => {
-    const modal = document.createElement('div');
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#00000066;display:flex;align-items:center;justify-content:center;';
-    modal.innerHTML = `<div style="background:var(--surface);border:1px solid var(--border2);border-radius:14px;width:min(460px,92vw);padding:1.5rem;box-shadow:0 20px 60px #00000030;">
-      <div style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;">Trocar Setor</div>
-      <p style="font-size:0.85rem;color:var(--text);margin:0 0 0.5rem;"><strong>${username}</strong> está sendo movido de <strong>${setorAnterior}</strong> para <strong>${setorNovo}</strong>.</p>
-      <p style="font-size:0.82rem;color:var(--muted);margin:0 0 1.25rem;">Deseja redefinir os acessos para os padrões do setor ${setorNovo}?</p>
-      <div style="display:flex;gap:0.75rem;justify-content:flex-end;">
-        <button id="_reset-nao" class="btn-secondary">Manter acessos</button>
-        <button id="_reset-sim" class="btn-primary">Resetar para ${setorNovo}</button>
-      </div>
-    </div>`;
-    document.body.appendChild(modal);
-    modal.querySelector('#_reset-sim').onclick = () => { document.body.removeChild(modal); resolve(true); };
-    modal.querySelector('#_reset-nao').onclick = () => { document.body.removeChild(modal); resolve(false); };
-  });
 }
 
 async function saveConfigUser() {
@@ -963,11 +967,6 @@ async function saveConfigUser() {
   const hasAnydesk = document.getElementById('config-anydesk-yes').checked;
   const anydesk = hasAnydesk ? document.getElementById('config-user-anydesk-input').value.trim() : '';
   const isVip = configCurrentUser.isSuperAdmin ? (document.getElementById('config-user-vip-input')?.checked || false) : false;
-  // O cargo de admin não é mais editado aqui: preserva-se o valor atual do
-  // usuário. Admin é nomeado pelo Super Admin no modal "Acessos" do módulo.
-  const isAdmin = configEditingId
-    ? (users.find(u => u.id === configEditingId)?.isAdmin || false)
-    : false;
 
   if (!name) { showNotification('Preencha o nome de usuário', 'error'); return; }
   if (!configEditingId && !passRaw) { showNotification('Preencha a senha para criar o usuário', 'error'); return; }
@@ -986,21 +985,8 @@ async function saveConfigUser() {
         // SuperAdmin: imutável — só atualiza senha, email, whatsapp, anydesk
         users[idx] = { ...user, password: finalPass, email, whatsapp, anydesk };
       } else {
-        // Verificar se o setor mudou para oferecer reset de acessos
-        const setorAnterior = user.setor || '';
-        const setorNovo = setor || '';
-        if (setorAnterior && setorNovo && setorAnterior !== setorNovo) {
-          // Setor mudou — perguntar se reseta acessos
-          const resetar = await _confirmarResetAcessos(user.username, setorAnterior, setorNovo);
-          if (resetar) {
-            const novosAcessos = _acessosPadraoPorSetor(setorNovo);
-            users[idx] = { ...user, username: name, password: finalPass, role, isAdmin: false, isSuperAdmin: false, email, whatsapp, anydesk, setor: setorNovo, isVip, acessos: novosAcessos };
-          } else {
-            users[idx] = { ...user, username: name, password: finalPass, role, isAdmin: wasSuperAdmin ? true : isAdmin, email, whatsapp, anydesk, setor: setorNovo, isVip };
-          }
-        } else {
-          users[idx] = { ...user, username: name, password: finalPass, role, isAdmin: wasSuperAdmin ? true : isAdmin, email, whatsapp, anydesk, setor, isVip };
-        }
+        // Dados + acessos do rascunho (respeitando o que quem edita pode mudar)
+        users[idx] = { ...user, username: name, password: finalPass, role, email, whatsapp, anydesk, setor, isVip, ..._uaPatchFinal(user) };
       }
     }
     if (idx !== -1 && users[idx]) users[idx].nome = nome;
@@ -1012,7 +998,7 @@ async function saveConfigUser() {
   } else {
     if (users.find(u => u.username === name)) { showNotification('Esse nome de usuário já existe!', 'error'); return; }
     const hashedPass = await hashPassword(passRaw);
-    users.push({ id: Date.now().toString(), username: name, password: hashedPass, role, isAdmin, isSuperAdmin: false, email, whatsapp, anydesk, setor, isVip, nome });
+    users.push({ id: Date.now().toString(), username: name, password: hashedPass, role, isAdmin: false, isSuperAdmin: false, email, whatsapp, anydesk, setor, isVip, nome, ..._uaPatchFinal(null) });
     saveUsers();
     showUserList();
     resetConfigUserForm();
@@ -1022,58 +1008,197 @@ async function saveConfigUser() {
 }
 
 // ══════════════════════════════
-// ABA ACESSOS
+// TELA DO USUÁRIO — ACESSOS
 // ══════════════════════════════
-function renderAccessTable() {
-  const thead = document.getElementById('access-thead');
-  const tbody = document.getElementById('access-tbody');
-  if (!tbody) return;
+// Rascunho dos acessos do usuário aberto. Só vai para o Firestore no "Salvar".
+// Regras: Super Admin concede módulos, abas e Admin do T.I.; o admin do T.I.
+// edita só as abas do T.I.; ninguém altera os próprios acessos; o Super Admin
+// é intocável. O admin do Comercial não é editado aqui (fica como está).
+let _ua = null;
 
-  // Só o Super Admin concede módulos.
-  if (!configCurrentUser?.isSuperAdmin) {
-    if (thead) thead.innerHTML = '';
-    tbody.innerHTML = `<tr><td colspan="3" style="padding:2rem;text-align:center;color:var(--muted);font-size:0.85rem;">
-      Apenas o Super Admin pode conceder m\u00f3dulos.</td></tr>`;
-    return;
+function _uaIniciar(alvo) {
+  if (alvo) {
+    _ua = {
+      alvo,
+      modulos: modulosDoUsuario(alvo),
+      acessos: [...(alvo.acessos || ['chamados'])],
+      isAdmin: !!alvo.isAdmin,
+    };
+  } else {
+    const padrao = _acessosPadraoPorSetor(document.getElementById('config-user-setor-input')?.value || '');
+    _ua = { alvo: null, modulos: _uaModulosDe(padrao), acessos: [...padrao], isAdmin: false };
   }
+  renderUserAcessos();
+}
 
-  // Cabeçalho gerado a partir da mesma fonte que gera o corpo (fonte única).
-  if (thead) {
-    thead.innerHTML = `<tr><th>Usu\u00e1rio</th>` + MODULOS_PAI.map(m =>
-      `<th style="padding:0.4rem 0.6rem;text-align:center;">
-         <span style="display:inline-flex;align-items:center;gap:5px;">${_moduloIco(m)} ${_moduloNome(m)}</span>
-       </th>`).join('') + `</tr>`;
-  }
+function _uaModulosDe(acessos) {
+  return MODULOS_PAI.filter(m => (ACESSOS_POR_MODULO[m] || []).some(k => acessos.includes(k)));
+}
 
-  tbody.innerHTML = users.map(u => {
-    const role = u.isSuperAdmin ? 'Super Admin' : u.isAdmin ? 'Admin' : u.role === 'attendant' ? 'Atendente' : 'Solicitante';
-    const mods = modulosDoUsuario(u);
-    const isSA = u.isSuperAdmin;
-    const isSelf = u.id === configCurrentUser?.id;
+function _uaTravado() {
+  if (!_ua) return 'sem';
+  if (_ua.alvo?.isSuperAdmin) return 'sa';
+  if (_ua.alvo && _ua.alvo.id === configCurrentUser?.id) return 'self';
+  return '';
+}
+function _uaPodeModulo() { return !_uaTravado() && !!configCurrentUser?.isSuperAdmin; }
+function _uaPodeAbas(m) {
+  if (_uaTravado()) return false;
+  return !!configCurrentUser?.isSuperAdmin || (m === 'ti' && !!configCurrentUser?.isAdmin);
+}
+function _uaPodeAdmin() { return !_uaTravado() && !!configCurrentUser?.isSuperAdmin; }
 
-    const cols = MODULOS_PAI.map(m => {
-      const checked = mods.includes(m);
-      // SA tem tudo; ninguém remove o próprio acesso (trava anti-auto-exclusão).
-      const disabled = isSA || isSelf;
-      const motivo = isSA ? 'Super Admin acessa todo o sistema'
-        : isSelf ? 'Voc\u00ea n\u00e3o pode alterar os pr\u00f3prios m\u00f3dulos' : '';
-      return `<td style="text-align:center;">
-        <label class="access-toggle" title="${motivo}">
-          <input type="checkbox" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}
-            onchange="toggleModulo('${u.id}','${m}',this.checked)">
-          <span class="access-toggle-slider"></span>
-        </label>
-      </td>`;
+function renderUserAcessos() {
+  const el = document.getElementById('config-user-acessos');
+  if (!el || !_ua) return;
+  const trava = _uaTravado();
+  const ehSA = trava === 'sa';
+  const aviso = ehSA ? 'Super Admin acessa todo o sistema.'
+    : trava === 'self' ? 'Você não pode alterar os próprios acessos.'
+      : !configCurrentUser?.isSuperAdmin ? 'Você edita só as abas do T.I.' : '';
+
+  const blocos = MODULOS_PAI.map(m => {
+    const on = ehSA || _ua.modulos.includes(m);
+    const podeMod = _uaPodeModulo();
+    const podeAbas = _uaPodeAbas(m);
+    const chips = (ABAS_MODULO[m] || []).map(a => {
+      const ativo = ehSA || _ua.acessos.includes(a.key);
+      return `<label class="ua-chip ${ativo ? 'on' : ''} ${podeAbas ? '' : 'lock'}">
+        <input type="checkbox" ${ativo ? 'checked' : ''} ${podeAbas ? '' : 'disabled'}
+          onchange="uaToggleAba('${m}','${a.key}',this.checked)"><span>${a.label}</span></label>`;
     }).join('');
-
-    return `<tr>
-      <td>
-        <div class="access-user-name">${capitalizeName(u.username)}</div>
-        <div class="access-user-role">${role}${u.setor ? ' \u00b7 ' + u.setor : ''}</div>
-      </td>
-      ${cols}
-    </tr>`;
+    const admin = m === 'ti' ? (() => {
+      const ativo = ehSA || _ua.isAdmin;
+      const pode = _uaPodeAdmin();
+      return `<label class="ua-chip adm ${ativo ? 'on' : ''} ${pode ? '' : 'lock'}" title="${pode ? '' : 'Somente o Super Admin define admins'}">
+        <input type="checkbox" ${ativo ? 'checked' : ''} ${pode ? '' : 'disabled'}
+          onchange="uaToggleAdmin(this.checked)"><span>Admin do T.I.</span></label>`;
+    })() : '';
+    return `
+      <div class="ua-mod ${on ? 'on' : ''}">
+        <div class="ua-mod-head">
+          <span class="ua-mod-nome">${_moduloIco(m)} ${_moduloNome(m)}</span>
+          <label class="access-toggle" title="${podeMod ? '' : 'Somente o Super Admin concede módulos'}">
+            <input type="checkbox" ${on ? 'checked' : ''} ${podeMod ? '' : 'disabled'}
+              onchange="uaToggleModulo('${m}',this.checked)">
+            <span class="access-toggle-slider"></span>
+          </label>
+        </div>
+        ${on ? `<div class="ua-chips">${chips}${admin}</div>` : '<div class="ua-off">Sem acesso</div>'}
+      </div>`;
   }).join('');
+
+  const podePadrao = MODULOS_PAI.some(m => _uaPodeAbas(m)) || _uaPodeModulo();
+  el.innerHTML = `
+    ${aviso ? `<div class="ua-aviso">${aviso}</div>` : ''}
+    <div class="ua-mods">${blocos}</div>
+    ${podePadrao ? `<button type="button" class="ua-padrao" onclick="uaAplicarPadrao()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      Aplicar padrão do setor</button>` : ''}`;
+}
+
+function uaToggleModulo(m, on) {
+  if (!_uaPodeModulo()) return;
+  if (on) {
+    if (!_ua.modulos.includes(m)) _ua.modulos.push(m);
+  } else {
+    _ua.modulos = _ua.modulos.filter(x => x !== m);
+    // Revogar o módulo remove as abas e o cargo de admin dele (sem permissões órfãs)
+    const doModulo = ACESSOS_POR_MODULO[m] || [];
+    _ua.acessos = _ua.acessos.filter(a => !doModulo.includes(a));
+    if (m === 'ti') _ua.isAdmin = false;
+  }
+  renderUserAcessos();
+}
+
+function uaToggleAba(m, chave, on) {
+  if (!_uaPodeAbas(m)) return;
+  if (on && !_ua.acessos.includes(chave)) _ua.acessos.push(chave);
+  if (!on) _ua.acessos = _ua.acessos.filter(a => a !== chave);
+  renderUserAcessos();
+}
+
+function uaToggleAdmin(on) {
+  if (!_uaPodeAdmin()) return;
+  _ua.isAdmin = !!on;
+  renderUserAcessos();
+}
+
+// Aplica o padrão do setor selecionado — só no que quem edita pode mudar
+function uaAplicarPadrao() {
+  if (!_ua) return;
+  const setor = document.getElementById('config-user-setor-input')?.value || '';
+  const padrao = _acessosPadraoPorSetor(setor);
+  const modsPadrao = _uaModulosDe(padrao);
+  MODULOS_PAI.forEach(m => {
+    if (_uaPodeModulo()) {
+      if (modsPadrao.includes(m) && !_ua.modulos.includes(m)) _ua.modulos.push(m);
+      if (!modsPadrao.includes(m) && _ua.modulos.includes(m)) {
+        _ua.modulos = _ua.modulos.filter(x => x !== m);
+        _ua.acessos = _ua.acessos.filter(a => !(ACESSOS_POR_MODULO[m] || []).includes(a));
+        if (m === 'ti') _ua.isAdmin = false;
+      }
+    }
+    if (_uaPodeAbas(m) && (_ua.modulos.includes(m) || !_uaPodeModulo())) {
+      const abas = (ABAS_MODULO[m] || []).map(a => a.key);
+      _ua.acessos = _ua.acessos.filter(a => !abas.includes(a)).concat(padrao.filter(a => abas.includes(a)));
+    }
+  });
+  renderUserAcessos();
+  showConfigNotification(`Padrão do setor ${setor || 'geral'} aplicado.`, 'success');
+}
+
+// Campos de acesso a gravar no usuário, conforme a permissão de quem edita.
+// alvo = usuário original (edição) ou null (novo usuário).
+function _uaPatchFinal(alvo) {
+  if (!_ua || _uaTravado()) return {};
+  const tiKeys = (ABAS_MODULO.ti || []).map(a => a.key);
+  if (configCurrentUser?.isSuperAdmin) {
+    const patch = { modulos: [..._ua.modulos], acessos: [..._ua.acessos], isAdmin: _ua.isAdmin && _ua.modulos.includes('ti') };
+    // Comercial revogado: o admin do Comercial sai junto
+    if (alvo && !_ua.modulos.includes('comercial')) patch.isAdminComercial = false;
+    return patch;
+  }
+  // Admin do T.I.: só as abas do T.I.; o resto do usuário fica como estava
+  const base = alvo ? (alvo.acessos || ['chamados']) : [];
+  if (alvo && !temModulo(alvo, 'ti')) return {};
+  return { acessos: base.filter(a => !tiKeys.includes(a)).concat(_ua.acessos.filter(a => tiKeys.includes(a))) };
+}
+
+function _uaCSS() {
+  if (document.getElementById('ua-style')) return;
+  const st = document.createElement('style');
+  st.id = 'ua-style';
+  st.textContent = `
+.config-user-card.ua-clicavel{cursor:pointer}
+.ua-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.5rem;align-items:start}
+.ua-dados{display:flex;flex-direction:column;gap:1rem;min-width:0}
+.ua-acessos{display:flex;flex-direction:column;gap:.75rem;min-width:0;padding-left:1.5rem;border-left:1px solid var(--border)}
+.ua-sec-title{font-size:.7rem;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}
+.ua-aviso{font-size:.75rem;color:#92400e;background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:.5rem .75rem}
+body.dark-mode .ua-aviso{background:#f59e0b18;color:#fbbf24}
+.ua-mods{display:flex;flex-direction:column;gap:.6rem}
+.ua-mod{border:1px solid var(--border2);border-radius:10px;padding:.7rem .8rem;background:var(--surface2);display:flex;flex-direction:column;gap:.6rem}
+.ua-mod.on{background:var(--surface)}
+.ua-mod-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.ua-mod-nome{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;font-weight:700;color:var(--text)}
+.ua-off{font-size:.72rem;font-family:var(--font-mono);color:var(--muted)}
+.ua-chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.ua-chip{display:inline-flex;align-items:center;cursor:pointer;user-select:none;position:relative}
+.ua-chip input{position:absolute;opacity:0;width:0;height:0}
+.ua-chip span{font-size:.72rem;font-weight:600;padding:.3rem .6rem;border-radius:999px;border:1px solid var(--border2);background:var(--surface2);color:var(--muted);transition:all .13s}
+.ua-chip:hover span{border-color:var(--accent)}
+.ua-chip.on span{background:var(--accent);border-color:var(--accent);color:#fff}
+.ua-chip.adm.on span{background:#f59e0b;border-color:#f59e0b}
+.ua-chip.lock{cursor:not-allowed;opacity:.55}
+.ua-chip.lock:hover span{border-color:var(--border2)}
+.ua-padrao{align-self:flex-start;display:inline-flex;align-items:center;gap:.4rem;font-size:.74rem;font-weight:600;padding:.4rem .75rem;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);cursor:pointer;transition:all .15s}
+.ua-padrao:hover{border-color:var(--accent);color:var(--accent)}
+@media (max-width:820px){
+  .ua-grid{grid-template-columns:1fr}
+  .ua-acessos{padding-left:0;border-left:none;padding-top:1rem;border-top:1px solid var(--border)}
+}`;
+  document.head.appendChild(st);
 }
 
 function _moduloNome(m) { return m === 'ti' ? 'T.I' : m === 'comercial' ? 'Comercial' : m; }
@@ -1084,88 +1209,55 @@ function _moduloIco(m) {
   return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;vertical-align:middle">${ic}</svg>`;
 }
 
-// Concede/revoga um MÓDULO PAI (só Super Admin). As abas são geridas dentro do módulo.
-async function toggleModulo(userId, modulo, ativo) {
-  if (!configCurrentUser?.isSuperAdmin) return;
-  const user = users.find(u => u.id === userId);
-  if (!user) return;
-  if (user.isSuperAdmin || user.id === configCurrentUser.id) return;
-
-  let mods = modulosDoUsuario(user).filter(m => MODULOS_PAI.includes(m));
-  if (ativo && !mods.includes(modulo)) mods.push(modulo);
-  if (!ativo) mods = mods.filter(m => m !== modulo);
-
-  const patch = { modulos: mods };
-
-  // Revogar o módulo remove também as abas e o cargo de admin daquele módulo,
-  // para não deixar permissões órfãs.
-  if (!ativo) {
-    const doModulo = ACESSOS_POR_MODULO[modulo] || [];
-    patch.acessos = (user.acessos || []).filter(a => !doModulo.includes(a));
-    if (modulo === 'ti') patch.isAdmin = false;
-    if (modulo === 'comercial') patch.isAdminComercial = false;
-  }
-
-  const idx = users.findIndex(u => u.id === userId);
-  users[idx] = { ...user, ...patch };
-  try {
-    await db.collection('users').doc(userId).update(patch);
-    showConfigNotification(
-      `M\u00f3dulo ${_moduloNome(modulo)} ${ativo ? 'concedido' : 'revogado'}. \u2705`, 'success');
-  } catch (e) {
-    console.error('[toggleModulo]', e);
-    showConfigNotification('Erro ao salvar. Tente novamente.', 'error');
-  }
-  renderAccessTable();
-}
-
 // ══════════════════════════════
-// ABA FIREBASE
+// ABA SISTEMA (Firebase)
 // ══════════════════════════════
+let _cfgFbUnsub = null;  // um único monitor de conexão, reaproveitado entre aberturas da aba
+let _cfgFbOnline = null;
+
 function renderFirebaseInfo() {
-  const projectId = _isTestEnv ? 'chamados-dev-1650a' : 'chamados-p';
-  const ambiente = _isTestEnv ? '🧪 Desenvolvimento' : '🚀 Produção';
-  const consoleUrl = `https://console.firebase.google.com/project/${projectId}/firestore`;
-
-  const panel = document.getElementById('panel-firebase');
+  const panel = document.getElementById('panel-sistema');
   if (!panel) return;
+  const projectId = _isTestEnv ? 'chamados-dev-1650a' : 'chamados-p';
+  const consoleUrl = `https://console.firebase.google.com/project/${projectId}/firestore`;
+  const amb = _isTestEnv
+    ? `<span class="adm-amb dev">${_admIco('frasco', 13)} Desenvolvimento</span>`
+    : `<span class="adm-amb prod">${_admIco('foguete', 13)} Produção</span>`;
 
   panel.innerHTML = `
-    <div class="config-firebase-card">
-      <div class="config-firebase-status">
-        <span class="config-firebase-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;vertical-align:middle"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span>
-        <div class="config-firebase-info">
-          <div class="config-firebase-label">Status da conexão</div>
-          <div class="config-firebase-value" id="config-fb-status">Verificando...</div>
+    <div class="adm-sec">
+      ${_admSecHead('chama', 'Firebase', 'Conexão e ambiente do sistema',
+    `<a href="${consoleUrl}" target="_blank" rel="noopener" class="adm-btn adm-btn-sec">${_admIco('link', 13)} Abrir console</a>`)}
+      <div class="adm-sis-grid">
+        <div class="adm-sis-card">
+          <div class="adm-sis-lbl">Conexão</div>
+          <div class="adm-sis-val"><span class="config-firebase-dot" id="config-fb-dot"></span><span id="config-fb-status">Verificando…</span></div>
         </div>
-        <div class="config-firebase-dot" id="config-fb-dot"></div>
-      </div>
-      <div class="config-firebase-details">
-        <div class="config-firebase-detail-row">
-          <span>Projeto</span>
-          <span class="config-firebase-detail-val">${projectId}</span>
+        <div class="adm-sis-card">
+          <div class="adm-sis-lbl">${_admIco('banco', 12)} Projeto</div>
+          <div class="adm-sis-val adm-mono">${projectId}</div>
         </div>
-        <div class="config-firebase-detail-row">
-          <span>Ambiente</span>
-          <span class="config-firebase-detail-val">${ambiente}</span>
+        <div class="adm-sis-card">
+          <div class="adm-sis-lbl">Ambiente</div>
+          <div class="adm-sis-val">${amb}</div>
         </div>
-        <div class="config-firebase-detail-row">
-          <span>Usuários cadastrados</span>
-          <span class="config-firebase-detail-val">${users.length}</span>
+        <div class="adm-sis-card">
+          <div class="adm-sis-lbl">${_admIco('pessoas', 12)} Usuários</div>
+          <div class="adm-sis-val adm-mono">${users.length}</div>
         </div>
       </div>
-      <a href="${consoleUrl}" target="_blank" class="config-firebase-link">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;vertical-align:middle"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 0 2-2h6"/></svg> Abrir Console do Firebase
-      </a>
     </div>`;
 
   // Monitorar status — mesmo sinal do monitor global (metadados do Firestore).
-  // A coleção `_ping` foi abandonada: não tem regra própria e dava falso "offline".
-  db.collection('users').limit(1).onSnapshot(
-    { includeMetadataChanges: true },
-    snap => updateConfigFirebase(!snap.metadata.fromCache),
-    () => updateConfigFirebase(false)
-  );
+  // Cria o monitor só uma vez; ao reabrir a aba, reaproveita o último estado.
+  if (_cfgFbOnline !== null) updateConfigFirebase(_cfgFbOnline);
+  if (!_cfgFbUnsub) {
+    _cfgFbUnsub = db.collection('users').limit(1).onSnapshot(
+      { includeMetadataChanges: true },
+      snap => { _cfgFbOnline = !snap.metadata.fromCache; updateConfigFirebase(_cfgFbOnline); },
+      () => { _cfgFbOnline = false; updateConfigFirebase(false); }
+    );
+  }
 }
 
 function updateConfigFirebase(online) {
@@ -1581,7 +1673,7 @@ async function _migrarModulosUsuarios() {
     try {
       await db.collection('users').doc(u.id).update({ modulos: mods });
       const idx = users.findIndex(x => x.id === u.id);
-      if (idx !== -1) users[idx] = { ...u, modulos: mods };
+      if (idx !== -1) users[idx] = { ...users[idx], modulos: mods };  // usa o objeto atual (evita sobrescrever edição feita no meio da migração)
       ok++;
     } catch (e) { console.error('[migrarModulos]', u.username, e); }
   }

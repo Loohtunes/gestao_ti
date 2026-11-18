@@ -288,10 +288,6 @@ function applyRoleUI() {
   const viewToggleBtn = document.getElementById('view-toggle-btn');
   if (viewToggleBtn) viewToggleBtn.style.display = isAttendant ? 'flex' : 'none';
 
-  // Botão gerenciar changelog — só super admin
-  const changelogManageBtn = document.getElementById('changelog-manage-btn');
-  if (changelogManageBtn) changelogManageBtn.style.display = currentUser.isSuperAdmin ? 'flex' : 'none';
-
   // Firebase — só superadmin
   const syncFab = document.getElementById('sync-fab-nav');
   if (syncFab) syncFab.style.display = currentUser.isSuperAdmin ? 'inline-flex' : 'none';

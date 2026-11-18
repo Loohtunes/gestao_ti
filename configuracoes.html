@@ -211,13 +211,6 @@
               <path d="M10 18h4" />
             </svg> Setores
           </button>
-          <button class="config-tab" id="tab-acessos" data-tab="acessos" onclick="openTab('acessos')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg> Acessos
-          </button>
           <button class="config-tab" data-tab="templates" onclick="openTab('templates')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
@@ -227,13 +220,29 @@
               <path d="M8 17h5" />
             </svg> Templates
           </button>
-          <button class="config-tab" data-tab="administracao" onclick="openTab('administracao')">
+          <button class="config-tab" id="tab-sla" data-tab="sla" onclick="openTab('sla')" style="display:none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg> SLA
+          </button>
+          <button class="config-tab" id="tab-servidores" data-tab="servidores" onclick="openTab('servidores')" style="display:none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+              <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
+              <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
+              <line x1="6" x2="6.01" y1="6" y2="6" />
+              <line x1="6" x2="6.01" y1="18" y2="18" />
+            </svg> Servidores
+          </button>
+          <button class="config-tab" id="tab-sistema" data-tab="sistema" onclick="openTab('sistema')" style="display:none">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
               <path
                 d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
               <circle cx="12" cy="12" r="3" />
-            </svg> Administração
+            </svg> Sistema
           </button>
         </div>
       </div>
@@ -268,23 +277,15 @@
           <!-- Formulário de usuário -->
         </div>
 
-        <!-- ══ PAINEL ACESSOS ══ -->
+        <!-- ══ PAINÉIS ══ -->
         <div class="config-panel" id="panel-setores"></div>
-
-        <div class="config-panel" id="panel-acessos">
-          <div style="margin-bottom:1rem;">
-            <div style="font-size:0.88rem;font-weight:700;">Permissão por módulo</div>
-          </div>
-          <table class="config-access-table">
-            <thead id="access-thead"></thead>
-            <tbody id="access-tbody"></tbody>
-          </table>
-        </div>
 
         <div class="config-panel" id="panel-templates"></div>
 
-        <!-- ══ PAINEL FIREBASE ══ -->
-        <div class="config-panel" id="panel-administracao"></div>
+        <!-- Só Super Admin -->
+        <div class="config-panel" id="panel-sla"></div>
+        <div class="config-panel" id="panel-servidores"></div>
+        <div class="config-panel" id="panel-sistema"></div>
 
       </div>
     </div>
@@ -485,7 +486,7 @@
 
   <!-- ══ MODAL: CADASTRO DE USUÁRIO ══ -->
   <div class="modal-overlay" id="config-user-form-modal" onclick="if(event.target===this)closeConfigUserForm()">
-    <div class="modal-content" style="max-width:600px;">
+    <div class="modal-content ua-modal" style="max-width:980px;">
       <div class="modal-header">
         <div class="modal-title" id="config-form-title">Novo Usuário</div>
         <div id="superadmin-lock-notice"
@@ -499,6 +500,9 @@
         <button class="modal-close" onclick="closeConfigUserForm()">✕</button>
       </div>
       <div class="modal-body" style="padding:1.25rem;gap:1rem;">
+        <div class="ua-grid">
+        <div class="ua-dados">
+        <div class="ua-sec-title">Dados</div>
 
         <div class="form-group">
           <label class="form-label">Nome</label>
@@ -554,8 +558,7 @@
         </div>
 
         <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
-          <!-- (Checkbox "É Administrador" removido: o admin agora é nomeado
-               dentro de cada módulo, no botão "Acessos" da navbar.) -->
+          <!-- (Admin do T.I. é concedido na coluna Acessos desta tela, só pelo Super Admin.) -->
           <div id="config-user-vip-group" style="display:none;flex-direction:row;align-items:center;gap:10px;flex:1;
                 background:var(--surface2);border:1px solid var(--border2);border-radius:8px;padding:0.6rem 0.9rem;">
             <input type="checkbox" id="config-user-vip-input"
@@ -619,10 +622,17 @@
           <input type="text" class="form-input" id="config-user-anydesk-input"
             placeholder="ID do AnyDesk (ex: 123 456 789)" style="display:none;margin-top:0.4rem;">
         </div>
+        </div><!-- /ua-dados -->
+
+        <div class="ua-acessos">
+          <div class="ua-sec-title">Acessos</div>
+          <div id="config-user-acessos"></div>
+        </div>
+        </div><!-- /ua-grid -->
 
         <div style="display:flex;gap:0.75rem;padding-top:0.5rem;border-top:1px solid var(--border);">
           <button class="btn-cancel" onclick="showUserList()">Cancelar</button>
-          <button class="btn-save" onclick="saveConfigUser()">Salvar Usuário</button>
+          <button class="btn-save" onclick="saveConfigUser()">Salvar</button>
         </div>
       </div>
     </div>

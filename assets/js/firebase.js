@@ -1,10 +1,12 @@
 // ===== FIREBASE — Inicialização e conexão =====
 
-// Ambiente de teste: localhost OU qualquer host do GitHub
+// Ambiente de teste: localhost, o site de dev do Firebase Hosting
+// (chamados-dev-1650a.web.app / .firebaseapp.com) OU qualquer host do GitHub
 // (Pages *.github.io, Codespaces *.github.dev, github.com, raw.githubusercontent.com)
 const _fbHost = window.location.hostname;
 const _isTestEnv = _fbHost === 'localhost'
   || _fbHost === '127.0.0.1'
+  || _fbHost.startsWith('chamados-dev-1650a.')
   || _fbHost.includes('github');
 
 // Produção — chamados-p
