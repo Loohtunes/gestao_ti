@@ -3,7 +3,7 @@
 /* Toolbar */
 .infra-toolbar {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     margin-bottom: 1.1rem;
@@ -42,8 +42,9 @@
 }
 
 .infra-filtro-sel {
-    flex: 0 1 180px;
+    flex: 0 1 165px;
     min-width: 120px;
+    width: auto;
 }
 
 .infra-toolbar-actions {
@@ -107,11 +108,105 @@ textarea.infra-inp {
     font-weight: 400;
 }
 
-/* Grid de equipamentos */
+/* Contadores por categoria (também filtram) */
+.infra-cats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1.1rem;
+}
+
+.infra-cat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.45rem 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    cursor: pointer;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.8rem;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.infra-cat-chip:hover {
+    border-color: color-mix(in srgb, var(--cat) 55%, var(--border2));
+}
+
+.infra-cat-chip.on {
+    border-color: var(--cat);
+    background: color-mix(in srgb, var(--cat) 12%, var(--surface));
+}
+
+.infra-cat-chip-ico {
+    display: inline-flex;
+    color: var(--cat);
+}
+
+.infra-cat-chip-n {
+    font-family: var(--font-mono);
+    font-weight: 700;
+}
+
+.infra-cat-chip-lbl {
+    color: var(--muted);
+}
+
+.infra-cat-total {
+    margin-left: auto;
+    font-size: 0.75rem;
+    font-family: var(--font-mono);
+    color: var(--muted);
+}
+
+.infra-cat-total span {
+    color: var(--text);
+    font-weight: 700;
+}
+
+/* Grupos por categoria */
 .infra-equip-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+}
+
+.infra-group-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--text);
+}
+
+.infra-group-ico {
+    display: inline-flex;
+    color: var(--cat);
+}
+
+.infra-group-count {
+    font-size: 0.68rem;
+    font-family: var(--font-mono);
+    color: var(--muted);
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    padding: 0.05rem 0.45rem;
+    border-radius: 6px;
+}
+
+.infra-group-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
     gap: 0.85rem;
+}
+
+.infra-mono {
+    font-family: var(--font-mono);
 }
 
 .infra-card {
@@ -145,8 +240,8 @@ textarea.infra-inp {
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: var(--surface2);
-    color: var(--accent);
+    background: color-mix(in srgb, var(--cat, var(--accent)) 12%, var(--surface2));
+    color: var(--cat, var(--accent));
 }
 
 .infra-card-head {
@@ -243,7 +338,36 @@ textarea.infra-inp {
 }
 
 .infra-card-foto:hover {
-    text-decoration: underline;
+    opacity: 0.8;
+}
+
+.infra-card-foot-r {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.infra-mapa-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.68rem;
+    font-family: var(--font-mono);
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border2);
+    background: var(--surface2);
+    color: var(--muted);
+}
+
+button.infra-mapa-chip {
+    cursor: pointer;
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border2));
+}
+
+button.infra-mapa-chip:hover {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface2));
 }
 
 .infra-icon-btn {
@@ -442,125 +566,62 @@ textarea.infra-inp {
     transform: translateY(0);
 }
 
-/* Gerenciar tipos */
-.infra-tipos-list {
+/* Formulário do equipamento */
+.infra-form .infra-lbl {
+    margin-top: 0.55rem;
+}
+
+.infra-catpick-row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.4rem;
+}
+
+.infra-catpick {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-}
-
-.infra-tipos-empty {
-    font-size: 0.85rem;
-    color: var(--muted);
-    text-align: center;
-    padding: 1.2rem 0.5rem;
-}
-
-.infra-tipo-row {
-    display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.65rem;
+    gap: 0.3rem;
+    padding: 0.6rem 0.3rem;
     border: 1px solid var(--border2);
-    border-radius: 10px;
     background: var(--surface2);
-}
-
-.infra-tipo-ico {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 8px;
-    background: var(--surface);
-    color: var(--accent);
-}
-
-.infra-tipo-name {
-    flex: 1;
-    min-width: 0;
-    font-weight: 600;
-    font-size: 0.87rem;
-    color: var(--text);
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.infra-tipo-uso {
-    font-size: 0.66rem;
-    font-family: var(--font-mono);
-    color: var(--muted);
-    background: var(--surface3);
-    padding: 0.1rem 0.4rem;
-    border-radius: 6px;
-}
-
-/* Seletor de ícone (botão + grade) */
-.infra-icone-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
-    background: var(--surface2);
-    border: 1px solid var(--border2);
     border-radius: 10px;
-    padding: 0.5rem 0.85rem;
     cursor: pointer;
-    color: var(--text);
+    color: var(--muted);
     font-family: var(--font-display);
-    font-size: 0.85rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    transition: border-color 0.15s;
-}
-
-.infra-icone-btn:hover {
-    border-color: var(--accent);
-}
-
-.infra-icone-btn span:first-child {
-    color: var(--accent);
-    display: inline-flex;
-}
-
-.infra-icon-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-    gap: 0.4rem;
-    margin-top: 0.6rem;
-}
-
-.infra-icon-cell {
-    aspect-ratio: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border2);
-    background: var(--surface2);
-    color: var(--text);
-    border-radius: 10px;
-    cursor: pointer;
     transition: all 0.13s;
 }
 
-.infra-icon-cell:hover {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border2));
-    transform: translateY(-1px);
+.infra-catpick:hover {
+    color: var(--cat);
+    border-color: color-mix(in srgb, var(--cat) 45%, var(--border2));
 }
 
-.infra-icon-cell.sel {
-    color: #fff;
-    background: var(--accent);
-    border-color: var(--accent);
+.infra-catpick.sel {
+    color: var(--cat);
+    border-color: var(--cat);
+    background: color-mix(in srgb, var(--cat) 12%, var(--surface));
 }
 
-.infra-icon-hint {
-    font-size: 0.72rem;
-    color: var(--muted);
-    margin-top: 0.7rem;
-    line-height: 1.4;
+.infra-sec {
+    margin: 1.1rem 0 0.1rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid var(--border2);
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: var(--text);
+}
+
+.infra-grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 0.7rem;
+}
+
+.infra-span2 {
+    grid-column: 1 / -1;
 }
 
 /* Telas estreitas: aí sim a toolbar quebra, de forma organizada */
@@ -584,6 +645,14 @@ textarea.infra-inp {
 }
 
 @media (max-width: 560px) {
+    .infra-grid2 {
+        grid-template-columns: 1fr;
+    }
+
+    .infra-catpick-row {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
     .infra-toolbar-actions {
         margin-left: 0;
         width: 100%;

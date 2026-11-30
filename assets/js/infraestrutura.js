@@ -1,6 +1,6 @@
 // ===== SUBMÓDULO INFRAESTRUTURA (T.I) — Premovale =====
-// Fase 1: Equipamentos (inventário estruturado de racks, câmeras, switches,
-// pontos de rede/telefone). A aba Mapa entra na Fase 2 (placeholder por ora).
+// Parque de máquinas do administrativo (computadores, notebooks, impressoras,
+// roteadores e TVs). Mapa interativo e Vista Técnica entram nas próximas entregas.
 // Padrões: modais custom (zero confirm/alert/prompt nativo), ícones Lucide inline.
 
 function toggleMenuSidebar() {
@@ -22,27 +22,48 @@ function infraLogout() {
     }
 }
 
+// ── Categorias fixas do parque administrativo ────────────────────────────────
+// Nova categoria = uma linha aqui (ícone precisa existir em INFRA_ICONES).
+const INFRA_CATEGORIAS = [
+    { key: 'computador', label: 'Computador', plural: 'Computadores', icone: 'monitor', cor: '#3b82f6' },
+    { key: 'notebook', label: 'Notebook', plural: 'Notebooks', icone: 'laptop', cor: '#8b5cf6' },
+    { key: 'impressora', label: 'Impressora', plural: 'Impressoras', icone: 'printer', cor: '#f59e0b' },
+    { key: 'roteador', label: 'Roteador', plural: 'Roteadores', icone: 'router', cor: '#10b981' },
+    { key: 'tv', label: 'TV', plural: 'TVs', icone: 'tv', cor: '#ec4899' },
+];
+function _infraCat(key) { return INFRA_CATEGORIAS.find(c => c.key === key) || null; }
+
+// Catálogo de modelos de roteador (dados oficiais TP-Link, potência máx. EIRP padrão CE).
+// Novo modelo = uma linha aqui. Usado pela Vista Técnica (Entrega 3).
+const INFRA_MODELOS_REDE = [
+    { key: 'omada-eap610', nome: 'TP-Link Omada AX1800 (EAP610)', wifi: 'Wi-Fi 6', pot24: 20, pot5: 23, maxClientes: 256 },
+    { key: 'deco-m4', nome: 'TP-Link Deco M4', wifi: 'Wi-Fi 5', pot24: 20, pot5: 23, maxClientes: 100 },
+];
+function _infraModeloRede(key) { return INFRA_MODELOS_REDE.find(m => m.key === key) || null; }
+
+const INFRA_CANAIS_24 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+const INFRA_CANAIS_5 = [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 149, 153, 157, 161, 165];
+
 // ── Estado ───────────────────────────────────────────────────────────────────
-let _infraTipos = [];
 let _infraEquip = [];
-let _infraTipoEditId = null;
+let _infraSetores = [];
 let _infraEquipEditId = null;
 let _infraBusca = '';
-let _infraFiltroTipo = '';
+let _infraFiltro = { categoria: '', setor: '', status: '', mapa: '' };
 let _infraCanManage = false;
-let _unsubInfraTipos = null;
 let _unsubInfraEquip = null;
+let _infraFormCat = 'computador';
 
-// Status possíveis do equipamento (manual e independente do CFTV nesta fase)
+// Status possíveis do equipamento
 const INFRA_STATUS = [
     { key: 'ativo', label: 'Ativo', cor: '#22c55e' },
     { key: 'inativo', label: 'Inativo', cor: '#ef4444' },
-    { key: 'manutencao', label: 'Em manuten\u00e7\u00e3o', cor: '#f59e0b' },
+    { key: 'manutencao', label: 'Em manutenção', cor: '#f59e0b' },
     { key: 'reserva', label: 'Reserva', cor: '#9ca3af' },
 ];
 function _infraStatus(key) { return INFRA_STATUS.find(s => s.key === key) || INFRA_STATUS[0]; }
 
-// Ícones Lucide curados para infraestrutura (inner SVG apenas). Ampliável sob demanda.
+// Ícones Lucide (inner SVG apenas). Ampliável sob demanda.
 const INFRA_ICONES = {
     'server': '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
     'hard-drive': '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>',
@@ -70,6 +91,11 @@ const INFRA_ICONES = {
     'antenna': '<path d="M2 12 7 2"/><path d="m7 12 5-10"/><path d="m12 12 5-10"/><path d="m17 12 5-10"/><path d="M4.5 7h15"/><path d="M12 16v6"/>',
     'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     'zap': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    'laptop': '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
+    'tv': '<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>',
+    'user': '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    'map-pin': '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    'image': '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
 };
 function _infraIco(nome, size) {
     size = size || 16;
@@ -125,18 +151,18 @@ function initInfra() {
     const name = document.getElementById('cs-sidebar-name');
     const role = document.getElementById('cs-sidebar-role');
     if (avatar) avatar.textContent = (currentUser?.username?.[0] || '?').toUpperCase();
-    if (name && typeof capitalizeName === 'function') name.textContent = capitalizeName(currentUser?.username || '\u2014');
-    else if (name) name.textContent = currentUser?.username || '\u2014';
+    if (name && typeof capitalizeName === 'function') name.textContent = capitalizeName(currentUser?.username || '—');
+    else if (name) name.textContent = currentUser?.username || '—';
     if (role && typeof getSectorBadge === 'function') role.innerHTML = getSectorBadge(currentUser);
 
-    // Esconder botão "Novo Equipamento" e "Gerenciar tipos" p/ quem não gerencia
+    // Botão "Novo equipamento" só p/ quem gerencia
     const nb = document.getElementById('infra-btn-novo');
-    const gt = document.getElementById('infra-btn-tipos');
     if (nb) nb.style.display = _infraCanManage ? 'inline-flex' : 'none';
-    if (gt) gt.style.display = _infraCanManage ? 'inline-flex' : 'none';
 
+    _preencherFiltrosFixos();
+    _carregarSetoresInfra();
     _initInfraListeners();
-    openInfraTab('equipamentos');
+    openInfraTab('parque');
 }
 
 function openInfraTab(tab) {
@@ -144,69 +170,126 @@ function openInfraTab(tab) {
         t.classList.toggle('active', t.dataset.tab === tab));
     document.querySelectorAll('.config-panel').forEach(p =>
         p.classList.toggle('active', p.id === 'panel-' + tab));
-    if (tab === 'equipamentos') renderInfraEquip();
+    if (tab === 'parque') renderInfraEquip();
 }
 
-// ── Listeners Firestore ────────────────────────────────────────────────────────
+// ── Listeners / cargas ─────────────────────────────────────────────────────────
 function _initInfraListeners() {
-    if (_unsubInfraTipos) { _unsubInfraTipos(); _unsubInfraTipos = null; }
     if (_unsubInfraEquip) { _unsubInfraEquip(); _unsubInfraEquip = null; }
-    _unsubInfraTipos = db.collection('infra_tipos').onSnapshot(snap => {
-        _infraTipos = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || (a.nome || '').localeCompare(b.nome || ''));
-        _preencherFiltroTipo();
-        if (document.getElementById('panel-equipamentos')?.classList.contains('active')) renderInfraEquip();
-    }, err => { console.error('[infra_tipos]', err); showNotification('Erro ao carregar tipos.', 'error'); });
-
     _unsubInfraEquip = db.collection('infra_equipamentos').onSnapshot(snap => {
-        _infraEquip = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        if (document.getElementById('panel-equipamentos')?.classList.contains('active')) renderInfraEquip();
+        // Registros sem categoria são da Fase 1 (câmeras etc.) e ficam de fora
+        _infraEquip = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => _infraCat(e.categoria));
+        if (_infraParqueAtivo()) renderInfraEquip();
+        if (typeof onInfraEquipChange === 'function') onInfraEquipChange();
     }, err => { console.error('[infra_equipamentos]', err); showNotification('Erro ao carregar equipamentos.', 'error'); });
 }
 
-function _infraTipo(id) { return _infraTipos.find(t => t.id === id) || null; }
-
-function _preencherFiltroTipo() {
-    const sel = document.getElementById('infra-filtro-tipo');
-    if (!sel) return;
-    const atual = sel.value;
-    sel.innerHTML = '<option value="">Todos os tipos</option>' +
-        _infraTipos.map(t => `<option value="${t.id}">${_infraEsc(t.nome)}</option>`).join('');
-    sel.value = atual;
+function _infraParqueAtivo() {
+    return !!document.getElementById('panel-parque')?.classList.contains('active');
 }
 
-// ── Render dos equipamentos ────────────────────────────────────────────────────
+async function _carregarSetoresInfra() {
+    try {
+        const snap = await db.collection('setores').get();
+        _infraSetores = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+            .filter(s => s.ativo !== false && s.nome)
+            .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+    } catch (e) { console.error('[infra setores]', e); _infraSetores = []; }
+    const sel = document.getElementById('infra-filtro-setor');
+    if (sel) {
+        const atual = sel.value;
+        sel.innerHTML = '<option value="">Todos os setores</option>' +
+            _infraSetores.map(s => `<option value="${_infraEsc(s.nome)}">${_infraEsc(s.nome)}</option>`).join('');
+        sel.value = atual;
+    }
+}
+
+function _preencherFiltrosFixos() {
+    const cat = document.getElementById('infra-filtro-cat');
+    if (cat) cat.innerHTML = '<option value="">Todas as categorias</option>' +
+        INFRA_CATEGORIAS.map(c => `<option value="${c.key}">${c.plural}</option>`).join('');
+    const st = document.getElementById('infra-filtro-status');
+    if (st) st.innerHTML = '<option value="">Todos os status</option>' +
+        INFRA_STATUS.map(s => `<option value="${s.key}">${s.label}</option>`).join('');
+}
+
+// ── Filtros ────────────────────────────────────────────────────────────────────
+function filterInfraEquip(v) { _infraBusca = (v || '').trim().toLowerCase(); renderInfraEquip(); }
+function setInfraFiltro(campo, v) {
+    _infraFiltro[campo] = v || '';
+    if (campo === 'categoria') {
+        const sel = document.getElementById('infra-filtro-cat');
+        if (sel && sel.value !== _infraFiltro.categoria) sel.value = _infraFiltro.categoria;
+    }
+    renderInfraEquip();
+}
+function toggleInfraCatChip(key) {
+    setInfraFiltro('categoria', _infraFiltro.categoria === key ? '' : key);
+}
+
+function _infraFiltrar() {
+    const f = _infraFiltro;
+    const b = _infraBusca;
+    return _infraEquip.filter(e => {
+        if (f.categoria && e.categoria !== f.categoria) return false;
+        if (f.setor && (e.setor || '') !== f.setor) return false;
+        if (f.status && (e.status || 'ativo') !== f.status) return false;
+        if (f.mapa === 'no' && !e.pos) return false;
+        if (f.mapa === 'fora' && e.pos) return false;
+        if (b) {
+            const alvo = [e.identificacao, e.ip, e.hostname, e.responsavel, e.setor, e.marca, e.modelo, e.patrimonio, e.mac, e.ssid]
+                .map(x => (x || '').toString().toLowerCase()).join(' ');
+            if (!alvo.includes(b)) return false;
+        }
+        return true;
+    });
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────────
 function renderInfraEquip() {
+    _renderInfraContadores();
     const grid = document.getElementById('infra-equip-grid');
     if (!grid) return;
 
-    if (!_infraTipos.length && !_infraEquip.length) {
-        grid.innerHTML = _infraEmptyState(
-            'box',
-            'Nenhum equipamento ainda',
-            _infraCanManage
-                ? 'Comece cadastrando os tipos (rack, c\u00e2mera, switch\u2026) e depois adicione os equipamentos.'
-                : 'Ainda n\u00e3o h\u00e1 equipamentos cadastrados.'
-        );
+    if (!_infraEquip.length) {
+        grid.innerHTML = _infraEmptyState('monitor', 'Nenhum equipamento ainda',
+            _infraCanManage ? 'Cadastre o primeiro equipamento do administrativo.' : 'Ainda não há equipamentos cadastrados.');
         return;
     }
-
-    let lista = _infraEquip.slice();
-    if (_infraFiltroTipo) lista = lista.filter(e => e.tipoId === _infraFiltroTipo);
-    if (_infraBusca) {
-        const b = _infraBusca;
-        lista = lista.filter(e =>
-            (e.identificacao || '').toLowerCase().includes(b) ||
-            (e.localizacao || '').toLowerCase().includes(b) ||
-            (_infraTipo(e.tipoId)?.nome || '').toLowerCase().includes(b));
-    }
-    lista.sort((a, b) => (a.identificacao || '').localeCompare(b.identificacao || '', 'pt-BR'));
-
+    const lista = _infraFiltrar();
     if (!lista.length) {
-        grid.innerHTML = _infraEmptyState('box', 'Nada encontrado', 'Ajuste a busca ou o filtro de tipo.');
+        grid.innerHTML = _infraEmptyState('box', 'Nada encontrado', 'Ajuste a busca ou os filtros.');
         return;
     }
-    grid.innerHTML = lista.map(e => _infraEquipCard(e)).join('');
+    const ordena = (a, b) => (a.identificacao || '').localeCompare(b.identificacao || '', 'pt-BR', { numeric: true });
+    grid.innerHTML = INFRA_CATEGORIAS.map(c => {
+        const itens = lista.filter(e => e.categoria === c.key).sort(ordena);
+        if (!itens.length) return '';
+        return `<section class="infra-group">
+      <div class="infra-group-head" style="--cat:${c.cor};">
+        <span class="infra-group-ico">${_infraIco(c.icone, 15)}</span>
+        <span class="infra-group-name">${c.plural}</span>
+        <span class="infra-group-count">${itens.length}</span>
+      </div>
+      <div class="infra-group-grid">${itens.map(_infraEquipCard).join('')}</div>
+    </section>`;
+    }).join('');
+}
+
+function _renderInfraContadores() {
+    const box = document.getElementById('infra-cats');
+    if (!box) return;
+    const total = _infraEquip.length;
+    const foraMapa = _infraEquip.filter(e => !e.pos).length;
+    box.innerHTML = INFRA_CATEGORIAS.map(c => {
+        const n = _infraEquip.filter(e => e.categoria === c.key).length;
+        const on = _infraFiltro.categoria === c.key;
+        return `<button type="button" class="infra-cat-chip ${on ? 'on' : ''}" style="--cat:${c.cor};" onclick="toggleInfraCatChip('${c.key}')" title="Filtrar ${c.plural}">
+      <span class="infra-cat-chip-ico">${_infraIco(c.icone, 15)}</span>
+      <span class="infra-cat-chip-n">${n}</span>
+      <span class="infra-cat-chip-lbl">${c.plural}</span>
+    </button>`;
+    }).join('') + `<div class="infra-cat-total"><span>${total}</span> no total · <span>${foraMapa}</span> fora do mapa</div>`;
 }
 
 function _infraEmptyState(ico, titulo, msg) {
@@ -218,131 +301,315 @@ function _infraEmptyState(ico, titulo, msg) {
 }
 
 function _infraEquipCard(e) {
-    const tipo = _infraTipo(e.tipoId);
+    const cat = _infraCat(e.categoria);
     const st = _infraStatus(e.status);
-    const ico = tipo ? tipo.icone : 'box';
     const acoes = _infraCanManage ? `
     <div class="infra-card-actions">
       <button class="infra-icon-btn" title="Editar" onclick="openInfraEquipForm('${e.id}')">${_infraPencil(14)}</button>
       <button class="infra-icon-btn danger" title="Excluir" onclick="askDeleteInfraEquip('${e.id}')">${_infraTrash(14)}</button>
     </div>` : '';
-    const foto = e.fotoUrl ? `<a class="infra-card-foto" href="${_infraEsc(e.fotoUrl)}" target="_blank" rel="noopener" title="Abrir foto">${_infraIco('monitor', 13)} foto</a>` : '';
-    return `<div class="infra-card">
+    const sub = [e.marca, e.modelo].filter(Boolean).join(' ') || cat.label;
+    const linhas = [];
+    if (e.ip || e.hostname) {
+        linhas.push(`<div class="infra-card-line">${_infraIco('network', 13)}<span><b class="infra-mono">${_infraEsc(e.ip || '—')}</b>${e.hostname ? ' · ' + _infraEsc(e.hostname) : ''}</span></div>`);
+    }
+    if (e.categoria === 'roteador') {
+        const m = _infraModeloRede(e.modeloRede);
+        const canais = [e.canal24 ? '2.4: ' + e.canal24 : '', e.canal5 ? '5: ' + e.canal5 : ''].filter(Boolean).join(' · ');
+        linhas.push(`<div class="infra-card-line">${_infraIco('wifi', 13)}<span>${_infraEsc(e.ssid || 'SSID não informado')}${canais ? ' · canais ' + canais : ''}</span></div>`);
+        if (m) linhas.push(`<div class="infra-card-line">${_infraIco('radio-tower', 13)}<span>${_infraEsc(m.nome)}</span></div>`);
+    } else if (e.conexao) {
+        linhas.push(`<div class="infra-card-line">${_infraIco(e.conexao === 'wifi' ? 'wifi' : 'cable', 13)}<span>${e.conexao === 'wifi' ? 'Wi-Fi' : 'Cabo'}</span></div>`);
+    }
+    if (e.responsavel || e.setor) {
+        linhas.push(`<div class="infra-card-line">${_infraIco('user', 13)}<span>${_infraEsc(e.responsavel || '—')}${e.setor ? ' · ' + _infraEsc(e.setor) : ''}</span></div>`);
+    }
+    if (e.observacoes) linhas.push(`<div class="infra-card-line obs">${_infraEsc(e.observacoes)}</div>`);
+
+    const mapa = e.pos
+        ? `<button type="button" class="infra-mapa-chip no" onclick="verInfraNoMapa('${e.id}')" title="Ver no mapa">${_infraIco('map-pin', 12)} Ver no mapa</button>`
+        : `<span class="infra-mapa-chip fora" title="Ainda não posicionado no mapa">${_infraIco('map-pin', 12)} Fora do mapa</span>`;
+    const foto = e.fotoUrl ? `<a class="infra-card-foto" href="${_infraEsc(e.fotoUrl)}" target="_blank" rel="noopener" title="Abrir foto">${_infraIco('image', 13)}</a>` : '';
+
+    return `<div class="infra-card" style="--cat:${cat.cor};">
     <div class="infra-card-top">
-      <div class="infra-card-ico">${_infraIco(ico, 22)}</div>
+      <div class="infra-card-ico">${_infraIco(cat.icone, 22)}</div>
       <div class="infra-card-head">
-        <div class="infra-card-id">${_infraEsc(e.identificacao || '\u2014')}</div>
-        <div class="infra-card-tipo">${_infraEsc(tipo?.nome || 'Sem tipo')}</div>
+        <div class="infra-card-id" title="${_infraEsc(e.identificacao || '')}">${_infraEsc(e.identificacao || '—')}</div>
+        <div class="infra-card-tipo">${_infraEsc(sub)}${e.patrimonio ? ' · ' + _infraEsc(e.patrimonio) : ''}</div>
       </div>
       ${acoes}
     </div>
-    <div class="infra-card-body">
-      <div class="infra-card-line">${_infraIco('radio-tower', 13)}<span>${_infraEsc(e.localizacao || 'Localiza\u00e7\u00e3o n\u00e3o informada')}</span></div>
-      ${e.observacoes ? `<div class="infra-card-line obs">${_infraEsc(e.observacoes)}</div>` : ''}
-    </div>
+    <div class="infra-card-body">${linhas.join('')}</div>
     <div class="infra-card-foot">
       <span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>
-      ${foto}
+      <span class="infra-card-foot-r">${foto}${mapa}</span>
     </div>
   </div>`;
 }
 
-function filterInfraEquip(v) { _infraBusca = (v || '').trim().toLowerCase(); renderInfraEquip(); }
-function setInfraFiltroTipo(v) { _infraFiltroTipo = v || ''; renderInfraEquip(); }
+// "Ver no mapa": o Mapa interativo chega na Entrega 2
+function verInfraNoMapa(id) {
+    openInfraTab('mapa');
+    if (typeof infraMapaFocar === 'function') infraMapaFocar(id);
+}
 
-// ── Overlay helper ─────────────────────────────────────────────────────────────
-function _infraOverlay(html, opts) {
-    opts = opts || {};
-    const ov = document.createElement('div');
-    ov.className = 'infra-overlay';
-    ov.innerHTML = `<div class="infra-modal" style="${opts.width ? 'width:' + opts.width + ';' : ''}">${html}</div>`;
-    document.body.appendChild(ov);
-    const close = () => ov.remove();
-    ov.addEventListener('mousedown', ev => { if (ev.target === ov && !opts.noBackdropClose) close(); });
-    requestAnimationFrame(() => ov.classList.add('show'));
-    return { ov, close };
+// ── Validações ─────────────────────────────────────────────────────────────────
+function _infraIpValido(ip) {
+    const p = ip.split('.');
+    return p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x <= 255);
+}
+function _infraMacNormalizar(mac) {
+    const hex = mac.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (hex.length !== 12) return null;
+    return hex.match(/.{2}/g).join(':');
 }
 
 // ── Formulário de Equipamento ──────────────────────────────────────────────────
+let _infraEquipFormOv = null, _infraEquipFormClose = null, _infraEquipDirty = false;
+
 function openInfraEquipForm(id) {
     if (!_infraCanManage) return;
-    if (!_infraTipos.length) {
-        showNotification('Cadastre ao menos um tipo antes (Gerenciar tipos).', 'warn');
-        return openInfraTiposModal();
-    }
     _infraEquipEditId = id || null;
     const e = id ? _infraEquip.find(x => x.id === id) : null;
-    const tipoOpts = _infraTipos.map(t =>
-        `<option value="${t.id}" ${e && e.tipoId === t.id ? 'selected' : ''}>${_infraEsc(t.nome)}</option>`).join('');
+    _infraFormCat = e?.categoria || _infraFiltro.categoria || 'computador';
+
+    const catBtns = INFRA_CATEGORIAS.map(c =>
+        `<button type="button" class="infra-catpick ${c.key === _infraFormCat ? 'sel' : ''}" data-cat="${c.key}" style="--cat:${c.cor};" onclick="_infraPickCat('${c.key}')">${_infraIco(c.icone, 18)}<span>${c.label}</span></button>`).join('');
     const stOpts = INFRA_STATUS.map(s =>
         `<option value="${s.key}" ${(e?.status || 'ativo') === s.key ? 'selected' : ''}>${s.label}</option>`).join('');
+    const setorAtual = e?.setor || '';
+    const setores = _infraSetores.slice();
+    if (setorAtual && !setores.some(s => s.nome === setorAtual)) setores.push({ nome: setorAtual });
+    const setorOpts = '<option value="">Selecione…</option>' + setores.map(s =>
+        `<option value="${_infraEsc(s.nome)}" ${s.nome === setorAtual ? 'selected' : ''}>${_infraEsc(s.nome)}</option>`).join('');
+    const modeloOpts = INFRA_MODELOS_REDE.map(m =>
+        `<option value="${m.key}" ${(e?.modeloRede || INFRA_MODELOS_REDE[0].key) === m.key ? 'selected' : ''}>${_infraEsc(m.nome)}</option>`).join('');
+    const canalOpts = (lista, atual) => '<option value="">Auto</option>' + lista.map(n =>
+        `<option value="${n}" ${String(atual || '') === String(n) ? 'selected' : ''}>${n}</option>`).join('');
+    const mIni = _infraModeloRede(e?.modeloRede) || INFRA_MODELOS_REDE[0];
+    const conexao = e?.conexao || 'cabo';
 
     const html = `
     <div class="infra-modal-head">
       <div class="infra-modal-title">${id ? 'Editar equipamento' : 'Novo equipamento'}</div>
-      <button class="infra-x" onclick="_infraCloseTop()">\u00d7</button>
+      <button class="infra-x" onclick="_infraTryCloseEquipForm()">×</button>
     </div>
-    <div class="infra-modal-body">
-      <label class="infra-lbl">Tipo</label>
-      <select id="infra-f-tipo" class="infra-inp">${tipoOpts}</select>
+    <div class="infra-modal-body infra-form">
+      <div class="infra-catpick-row">${catBtns}</div>
 
-      <label class="infra-lbl">Identifica\u00e7\u00e3o</label>
-      <input id="infra-f-id" class="infra-inp" type="text" maxlength="80" placeholder="Ex.: Switch SW-ADM-01" value="${_infraEsc(e?.identificacao || '')}">
+      <div class="infra-sec">Identificação</div>
+      <div class="infra-grid2">
+        <div class="infra-span2">
+          <label class="infra-lbl">Nome</label>
+          <input id="infra-f-id" class="infra-inp" type="text" maxlength="80" placeholder="Ex.: PC-RH-01" value="${_infraEsc(e?.identificacao || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Marca</label>
+          <input id="infra-f-marca" class="infra-inp" type="text" maxlength="40" placeholder="Ex.: Dell" value="${_infraEsc(e?.marca || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Modelo</label>
+          <input id="infra-f-modelo" class="infra-inp" type="text" maxlength="60" placeholder="Ex.: OptiPlex 3080" value="${_infraEsc(e?.modelo || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Patrimônio</label>
+          <input id="infra-f-patr" class="infra-inp" type="text" maxlength="30" value="${_infraEsc(e?.patrimonio || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Status</label>
+          <select id="infra-f-status" class="infra-inp">${stOpts}</select>
+        </div>
+      </div>
 
-      <label class="infra-lbl">Localiza\u00e7\u00e3o</label>
-      <input id="infra-f-loc" class="infra-inp" type="text" maxlength="120" placeholder="Ex.: Rack ADM \u2014 U12" value="${_infraEsc(e?.localizacao || '')}">
+      <div class="infra-sec">Rede</div>
+      <div class="infra-grid2">
+        <div>
+          <label class="infra-lbl">IP</label>
+          <input id="infra-f-ip" class="infra-inp infra-mono" type="text" maxlength="15" placeholder="192.168.0.10" value="${_infraEsc(e?.ip || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Hostname</label>
+          <input id="infra-f-host" class="infra-inp" type="text" maxlength="60" value="${_infraEsc(e?.hostname || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">MAC</label>
+          <input id="infra-f-mac" class="infra-inp infra-mono" type="text" maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" value="${_infraEsc(e?.mac || '')}">
+        </div>
+        <div data-cats="computador notebook impressora tv">
+          <label class="infra-lbl">Conexão</label>
+          <select id="infra-f-conexao" class="infra-inp">
+            <option value="cabo" ${conexao === 'cabo' ? 'selected' : ''}>Cabo</option>
+            <option value="wifi" ${conexao === 'wifi' ? 'selected' : ''}>Wi-Fi</option>
+          </select>
+        </div>
+      </div>
 
-      <label class="infra-lbl">Status</label>
-      <select id="infra-f-status" class="infra-inp">${stOpts}</select>
+      <div class="infra-sec" data-cats="roteador">Wi-Fi</div>
+      <div class="infra-grid2" data-cats="roteador">
+        <div class="infra-span2">
+          <label class="infra-lbl">Modelo do roteador</label>
+          <select id="infra-f-modrede" class="infra-inp" onchange="_infraModeloRedeChange()">${modeloOpts}</select>
+        </div>
+        <div class="infra-span2">
+          <label class="infra-lbl">SSID</label>
+          <input id="infra-f-ssid" class="infra-inp" type="text" maxlength="40" value="${_infraEsc(e?.ssid || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Canal 2.4 GHz</label>
+          <select id="infra-f-c24" class="infra-inp">${canalOpts(INFRA_CANAIS_24, e?.canal24)}</select>
+        </div>
+        <div>
+          <label class="infra-lbl">Canal 5 GHz</label>
+          <select id="infra-f-c5" class="infra-inp">${canalOpts(INFRA_CANAIS_5, e?.canal5)}</select>
+        </div>
+        <div>
+          <label class="infra-lbl">Potência 2.4 GHz <span class="infra-lbl-opt">(dBm)</span></label>
+          <input id="infra-f-p24" class="infra-inp infra-mono" type="number" min="1" max="30" step="1" value="${e?.potencia24 ?? mIni.pot24}">
+        </div>
+        <div>
+          <label class="infra-lbl">Potência 5 GHz <span class="infra-lbl-opt">(dBm)</span></label>
+          <input id="infra-f-p5" class="infra-inp infra-mono" type="number" min="1" max="30" step="1" value="${e?.potencia5 ?? mIni.pot5}">
+        </div>
+      </div>
 
-      <label class="infra-lbl">Foto <span class="infra-lbl-opt">(opcional \u2014 link/URL por ora)</span></label>
-      <input id="infra-f-foto" class="infra-inp" type="url" placeholder="https://\u2026" value="${_infraEsc(e?.fotoUrl || '')}">
-
-      <label class="infra-lbl">Observa\u00e7\u00f5es</label>
-      <textarea id="infra-f-obs" class="infra-inp" rows="3" maxlength="500" placeholder="Notas, IP, patrim\u00f4nio\u2026">${_infraEsc(e?.observacoes || '')}</textarea>
+      <div class="infra-sec">Responsável</div>
+      <div class="infra-grid2">
+        <div>
+          <label class="infra-lbl">Usuário</label>
+          <input id="infra-f-resp" class="infra-inp" type="text" maxlength="60" value="${_infraEsc(e?.responsavel || '')}">
+        </div>
+        <div>
+          <label class="infra-lbl">Setor</label>
+          <select id="infra-f-setor" class="infra-inp">${setorOpts}</select>
+        </div>
+        <div class="infra-span2">
+          <label class="infra-lbl">Foto <span class="infra-lbl-opt">(link, opcional)</span></label>
+          <input id="infra-f-foto" class="infra-inp" type="url" placeholder="https://…" value="${_infraEsc(e?.fotoUrl || '')}">
+        </div>
+        <div class="infra-span2">
+          <label class="infra-lbl">Observações</label>
+          <textarea id="infra-f-obs" class="infra-inp" rows="2" maxlength="500">${_infraEsc(e?.observacoes || '')}</textarea>
+        </div>
+      </div>
     </div>
     <div class="infra-modal-foot">
       <button class="btn-secondary" onclick="_infraTryCloseEquipForm()">Cancelar</button>
       <button class="btn-primary" onclick="saveInfraEquip()">${id ? 'Salvar' : 'Cadastrar'}</button>
     </div>`;
-    const { ov, close } = _infraOverlay(html, { width: 'min(480px,94vw)', noBackdropClose: true });
+    const { ov, close } = _infraOverlay(html, { width: 'min(560px,94vw)', noBackdropClose: true });
     _infraEquipFormOv = ov; _infraEquipFormClose = close;
     _infraEquipDirty = false;
     ov.querySelectorAll('.infra-inp').forEach(el => el.addEventListener('input', () => { _infraEquipDirty = true; }));
+    _infraAplicarCatForm();
     setTimeout(() => ov.querySelector('#infra-f-id')?.focus(), 40);
 }
-let _infraEquipFormOv = null, _infraEquipFormClose = null, _infraEquipDirty = false;
 
-function _infraCloseTop() { _infraTryCloseEquipForm(); }
+function _infraPickCat(key) {
+    if (_infraFormCat !== key) _infraEquipDirty = true;
+    _infraFormCat = key;
+    _infraAplicarCatForm();
+}
+
+function _infraAplicarCatForm() {
+    const ov = _infraEquipFormOv;
+    if (!ov) return;
+    ov.querySelectorAll('.infra-catpick').forEach(b => b.classList.toggle('sel', b.dataset.cat === _infraFormCat));
+    ov.querySelectorAll('[data-cats]').forEach(el => {
+        el.style.display = el.dataset.cats.split(' ').includes(_infraFormCat) ? '' : 'none';
+    });
+}
+
+// Trocar o modelo preenche as potências com o máximo do modelo
+function _infraModeloRedeChange() {
+    const m = _infraModeloRede(document.getElementById('infra-f-modrede')?.value);
+    if (!m) return;
+    const p24 = document.getElementById('infra-f-p24');
+    const p5 = document.getElementById('infra-f-p5');
+    if (p24) p24.value = m.pot24;
+    if (p5) p5.value = m.pot5;
+}
+
 function _infraTryCloseEquipForm() {
     if (!_infraEquipFormClose) return;
+    const fechar = () => { _infraEquipFormClose(); _infraEquipFormClose = null; _infraEquipFormOv = null; };
     if (_infraEquipDirty) {
-        _infraConfirm('Descartar altera\u00e7\u00f5es?', 'Voc\u00ea tem altera\u00e7\u00f5es n\u00e3o salvas neste equipamento.', { ok: 'Descartar', danger: true })
-            .then(ok => { if (ok) { _infraEquipFormClose(); _infraEquipFormClose = null; _infraEquipFormOv = null; } });
-    } else { _infraEquipFormClose(); _infraEquipFormClose = null; _infraEquipFormOv = null; }
+        _infraConfirm('Descartar alterações?', 'As alterações deste equipamento serão perdidas.', { ok: 'Descartar', danger: true })
+            .then(ok => { if (ok) fechar(); });
+    } else fechar();
 }
 
 async function saveInfraEquip() {
-    const tipoId = document.getElementById('infra-f-tipo')?.value || '';
-    const identificacao = (document.getElementById('infra-f-id')?.value || '').trim();
-    const localizacao = (document.getElementById('infra-f-loc')?.value || '').trim();
-    const status = document.getElementById('infra-f-status')?.value || 'ativo';
-    const fotoUrl = (document.getElementById('infra-f-foto')?.value || '').trim();
-    const observacoes = (document.getElementById('infra-f-obs')?.value || '').trim();
+    const val = id => (document.getElementById(id)?.value || '').trim();
+    const categoria = _infraFormCat;
+    const identificacao = val('infra-f-id');
+    const ip = val('infra-f-ip');
+    const macBruto = val('infra-f-mac');
 
-    if (!tipoId) { showNotification('Selecione um tipo.', 'error'); return; }
-    if (!identificacao) { showNotification('Informe a identifica\u00e7\u00e3o.', 'error'); return; }
+    if (!_infraCat(categoria)) { showNotification('Selecione a categoria.', 'error'); return; }
+    if (!identificacao) { showNotification('Informe o nome.', 'error'); return; }
+    if (ip && !_infraIpValido(ip)) { showNotification('IP inválido.', 'error'); return; }
+    let mac = '';
+    if (macBruto) {
+        mac = _infraMacNormalizar(macBruto);
+        if (!mac) { showNotification('MAC inválido.', 'error'); return; }
+    }
 
-    const data = { tipoId, identificacao, localizacao, status, fotoUrl, observacoes };
+    const data = {
+        categoria, identificacao,
+        marca: val('infra-f-marca'),
+        modelo: val('infra-f-modelo'),
+        patrimonio: val('infra-f-patr'),
+        status: val('infra-f-status') || 'ativo',
+        ip, mac,
+        hostname: val('infra-f-host'),
+        responsavel: val('infra-f-resp'),
+        setor: val('infra-f-setor'),
+        fotoUrl: val('infra-f-foto'),
+        observacoes: val('infra-f-obs'),
+    };
+    if (categoria === 'roteador') {
+        const p24 = parseInt(val('infra-f-p24'), 10);
+        const p5 = parseInt(val('infra-f-p5'), 10);
+        if (!(p24 >= 1 && p24 <= 30) || !(p5 >= 1 && p5 <= 30)) { showNotification('Potência entre 1 e 30 dBm.', 'error'); return; }
+        Object.assign(data, {
+            modeloRede: val('infra-f-modrede'),
+            ssid: val('infra-f-ssid'),
+            canal24: val('infra-f-c24') ? parseInt(val('infra-f-c24'), 10) : null,
+            canal5: val('infra-f-c5') ? parseInt(val('infra-f-c5'), 10) : null,
+            potencia24: p24, potencia5: p5,
+        });
+    } else {
+        data.conexao = val('infra-f-conexao') || 'cabo';
+    }
+    // Campos que não pertencem à categoria escolhida (limpos ao editar)
+    const limpar = categoria === 'roteador'
+        ? ['conexao']
+        : ['modeloRede', 'ssid', 'canal24', 'canal5', 'potencia24', 'potencia5'];
+
+    // Aviso de IP / MAC repetido (não bloqueia: pode ser reserva ou troca)
+    const outros = _infraEquip.filter(x => x.id !== _infraEquipEditId);
+    const dupIp = ip && outros.find(x => x.ip === ip);
+    const dupMac = mac && outros.find(x => x.mac === mac);
+    if (dupIp || dupMac) {
+        const qual = dupIp ? `O IP ${ip} já está em "${dupIp.identificacao}".` : `O MAC ${mac} já está em "${dupMac.identificacao}".`;
+        const ok = await _infraConfirm('Endereço repetido', qual + ' Salvar mesmo assim?', { ok: 'Salvar' });
+        if (!ok) return;
+    }
+
     try {
         if (_infraEquipEditId) {
+            data.atualizadoEm = firebase.firestore.FieldValue.serverTimestamp();
+            data.atualizadoPor = currentUser?.username || '';
+            limpar.forEach(k => { data[k] = firebase.firestore.FieldValue.delete(); });
             await db.collection('infra_equipamentos').doc(_infraEquipEditId).update(data);
-            showNotification('Equipamento atualizado! \u2705', 'success');
+            showNotification('Equipamento atualizado! ✅', 'success');
         } else {
+            data.pos = null;
             data.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
             data.criadoPor = currentUser?.username || '';
             await db.collection('infra_equipamentos').add(data);
-            showNotification('Equipamento cadastrado! \u2705', 'success');
+            showNotification('Equipamento cadastrado! ✅', 'success');
         }
         _infraEquipDirty = false;
         if (_infraEquipFormClose) { _infraEquipFormClose(); _infraEquipFormClose = null; _infraEquipFormOv = null; }
@@ -355,152 +622,27 @@ async function saveInfraEquip() {
 function askDeleteInfraEquip(id) {
     if (!_infraCanManage) return;
     const e = _infraEquip.find(x => x.id === id);
-    _infraConfirm('Excluir equipamento?', `"${_infraEsc(e?.identificacao || 'este equipamento')}" ser\u00e1 removido permanentemente.`, { ok: 'Excluir', danger: true })
+    _infraConfirm('Excluir equipamento?', `"${e?.identificacao || 'Este equipamento'}" será removido permanentemente.`, { ok: 'Excluir', danger: true })
         .then(async ok => {
             if (!ok) return;
             try {
                 await db.collection('infra_equipamentos').doc(id).delete();
-                showNotification('Equipamento exclu\u00eddo.', 'success');
+                showNotification('Equipamento excluído.', 'success');
             } catch (err) { console.error('[delInfraEquip]', err); showNotification('Erro ao excluir.', 'error'); }
         });
 }
 
-// ── Gerenciar Tipos ────────────────────────────────────────────────────────────
-function openInfraTiposModal() {
-    if (!_infraCanManage) return;
-    const html = `
-    <div class="infra-modal-head">
-      <div class="infra-modal-title">Gerenciar tipos</div>
-      <button class="infra-x" onclick="_infraCloseTiposModal()">\u00d7</button>
-    </div>
-    <div class="infra-modal-body">
-      <div class="infra-tipos-list" id="infra-tipos-list"></div>
-    </div>
-    <div class="infra-modal-foot">
-      <button class="btn-secondary" onclick="_infraCloseTiposModal()">Fechar</button>
-      <button class="btn-primary" onclick="openInfraTipoForm()">+ Novo tipo</button>
-    </div>`;
-    const { ov, close } = _infraOverlay(html, { width: 'min(460px,94vw)' });
-    _infraTiposOv = ov; _infraTiposClose = close;
-    renderInfraTiposList();
-}
-let _infraTiposOv = null, _infraTiposClose = null;
-function _infraCloseTiposModal() { if (_infraTiposClose) { _infraTiposClose(); _infraTiposClose = null; _infraTiposOv = null; } }
-
-function renderInfraTiposList() {
-    const box = document.getElementById('infra-tipos-list');
-    if (!box) return;
-    if (!_infraTipos.length) {
-        box.innerHTML = `<div class="infra-tipos-empty">Nenhum tipo cadastrado. Crie o primeiro (rack, c\u00e2mera, switch\u2026).</div>`;
-        return;
-    }
-    box.innerHTML = _infraTipos.map(t => {
-        const uso = _infraEquip.filter(e => e.tipoId === t.id).length;
-        return `<div class="infra-tipo-row">
-      <div class="infra-tipo-ico">${_infraIco(t.icone, 18)}</div>
-      <div class="infra-tipo-name">${_infraEsc(t.nome)}<span class="infra-tipo-uso">${uso} equip.</span></div>
-      <button class="infra-icon-btn" title="Editar" onclick="openInfraTipoForm('${t.id}')">${_infraPencil(14)}</button>
-      <button class="infra-icon-btn danger" title="Excluir" onclick="askDeleteInfraTipo('${t.id}')">${_infraTrash(14)}</button>
-    </div>`;
-    }).join('');
-}
-
-function openInfraTipoForm(id) {
-    _infraTipoEditId = id || null;
-    const t = id ? _infraTipo(id) : null;
-    _infraIconePick = t ? (t.icone || 'box') : 'box';
-    const html = `
-    <div class="infra-modal-head">
-      <div class="infra-modal-title">${id ? 'Editar tipo' : 'Novo tipo'}</div>
-      <button class="infra-x" onclick="_infraCloseTipoForm()">\u00d7</button>
-    </div>
-    <div class="infra-modal-body">
-      <label class="infra-lbl">Nome do tipo</label>
-      <input id="infra-tf-nome" class="infra-inp" type="text" maxlength="40" placeholder="Ex.: Switch" value="${_infraEsc(t?.nome || '')}">
-      <label class="infra-lbl">\u00cdcone</label>
-      <button type="button" class="infra-icone-btn" id="infra-tf-icone-btn" onclick="openInfraIconPicker()">
-        <span id="infra-tf-icone-prev">${_infraIco(_infraIconePick, 20)}</span>
-        <span>Escolher \u00edcone</span>
-      </button>
-    </div>
-    <div class="infra-modal-foot">
-      <button class="btn-secondary" onclick="_infraCloseTipoForm()">Cancelar</button>
-      <button class="btn-primary" onclick="saveInfraTipo()">${id ? 'Salvar' : 'Criar'}</button>
-    </div>`;
-    const { ov, close } = _infraOverlay(html, { width: 'min(400px,94vw)', noBackdropClose: true });
-    _infraTipoFormOv = ov; _infraTipoFormClose = close;
-    setTimeout(() => ov.querySelector('#infra-tf-nome')?.focus(), 40);
-}
-let _infraTipoFormOv = null, _infraTipoFormClose = null, _infraIconePick = 'box';
-function _infraCloseTipoForm() { if (_infraTipoFormClose) { _infraTipoFormClose(); _infraTipoFormClose = null; _infraTipoFormOv = null; } }
-
-async function saveInfraTipo() {
-    const nome = (document.getElementById('infra-tf-nome')?.value || '').trim();
-    if (!nome) { showNotification('Informe o nome do tipo.', 'error'); return; }
-    const icone = _infraIconePick || 'box';
-    try {
-        if (_infraTipoEditId) {
-            await db.collection('infra_tipos').doc(_infraTipoEditId).update({ nome, icone });
-            showNotification('Tipo atualizado! \u2705', 'success');
-        } else {
-            const ordem = _infraTipos.length ? Math.max(..._infraTipos.map(t => t.ordem || 0)) + 1 : 0;
-            await db.collection('infra_tipos').add({ nome, icone, ordem, criadoEm: firebase.firestore.FieldValue.serverTimestamp() });
-            showNotification('Tipo criado! \u2705', 'success');
-        }
-        _infraCloseTipoForm();
-        setTimeout(renderInfraTiposList, 60);
-    } catch (err) { console.error('[saveInfraTipo]', err); showNotification('Erro ao salvar tipo. Verifique as regras do Firestore.', 'error'); }
-}
-
-function askDeleteInfraTipo(id) {
-    const uso = _infraEquip.filter(e => e.tipoId === id).length;
-    if (uso > 0) {
-        _infraConfirm('Tipo em uso', `Existem ${uso} equipamento(s) usando este tipo. Reatribua ou exclua-os antes de remover o tipo.`, { ok: 'Entendi', soloOk: true });
-        return;
-    }
-    const t = _infraTipo(id);
-    _infraConfirm('Excluir tipo?', `O tipo "${_infraEsc(t?.nome || '')}" ser\u00e1 removido.`, { ok: 'Excluir', danger: true })
-        .then(async ok => {
-            if (!ok) return;
-            try {
-                await db.collection('infra_tipos').doc(id).delete();
-                showNotification('Tipo exclu\u00eddo.', 'success');
-                setTimeout(renderInfraTiposList, 60);
-            } catch (err) { console.error('[delInfraTipo]', err); showNotification('Erro ao excluir tipo.', 'error'); }
-        });
-}
-
-// ── Seletor de ícone Lucide (curado) ───────────────────────────────────────────
-function openInfraIconPicker() {
-    const nomes = Object.keys(INFRA_ICONES);
-    const grid = nomes.map(n =>
-        `<button type="button" class="infra-icon-cell ${n === _infraIconePick ? 'sel' : ''}" data-ico="${n}" title="${n}" onclick="pickInfraIcon('${n}')">${_infraIco(n, 22)}</button>`).join('');
-    const html = `
-    <div class="infra-modal-head">
-      <div class="infra-modal-title">Escolher \u00edcone</div>
-      <button class="infra-x" onclick="_infraCloseIconPicker()">\u00d7</button>
-    </div>
-    <div class="infra-modal-body">
-      <input id="infra-icon-search" class="infra-inp" type="text" placeholder="Buscar (server, camera, switch\u2026)" oninput="_infraFilterIcons(this.value)">
-      <div class="infra-icon-grid" id="infra-icon-grid">${grid}</div>
-      <div class="infra-icon-hint">A lista \u00e9 curada para infraestrutura. Precisa de outro \u00edcone? Me avisa que eu amplio. \u{1F604}</div>
-    </div>`;
-    const { ov, close } = _infraOverlay(html, { width: 'min(420px,94vw)', noBackdropClose: true });
-    _infraIconOv = ov; _infraIconClose = close;
-}
-let _infraIconOv = null, _infraIconClose = null;
-function _infraCloseIconPicker() { if (_infraIconClose) { _infraIconClose(); _infraIconClose = null; _infraIconOv = null; } }
-function _infraFilterIcons(q) {
-    q = (q || '').trim().toLowerCase();
-    document.querySelectorAll('#infra-icon-grid .infra-icon-cell').forEach(c => {
-        c.style.display = !q || c.dataset.ico.includes(q) ? '' : 'none';
-    });
-}
-function pickInfraIcon(n) {
-    _infraIconePick = n;
-    const prev = document.getElementById('infra-tf-icone-prev');
-    if (prev) prev.innerHTML = _infraIco(n, 20);
-    _infraCloseIconPicker();
+// ── Overlay helper ─────────────────────────────────────────────────────────────
+function _infraOverlay(html, opts) {
+    opts = opts || {};
+    const ov = document.createElement('div');
+    ov.className = 'infra-overlay';
+    ov.innerHTML = `<div class="infra-modal" style="${opts.width ? 'width:' + opts.width + ';' : ''}">${html}</div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.addEventListener('mousedown', ev => { if (ev.target === ov && !opts.noBackdropClose) close(); });
+    requestAnimationFrame(() => ov.classList.add('show'));
+    return { ov, close };
 }
 
 // ── Ícones de ação (lápis/lixeira) ─────────────────────────────────────────────

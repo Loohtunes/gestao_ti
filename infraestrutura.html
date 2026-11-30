@@ -183,9 +183,9 @@
                     </svg>
                     Infraestrutura
                 </div>
-                <div class="config-header-sub">// Inventário de equipamentos e mapa da rede física</div>
+                <div class="config-header-sub">// Parque de máquinas do administrativo</div>
                 <div class="config-tabs">
-                    <button class="config-tab active" data-tab="equipamentos" onclick="openInfraTab('equipamentos')">
+                    <button class="config-tab active" data-tab="parque" onclick="openInfraTab('parque')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
@@ -193,7 +193,7 @@
                             <line x1="6" x2="6.01" y1="6" y2="6" />
                             <line x1="6" x2="6.01" y1="18" y2="18" />
                         </svg>
-                        Equipamentos
+                        Parque
                     </button>
                     <button class="config-tab" data-tab="mapa" onclick="openInfraTab('mapa')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -209,8 +209,8 @@
 
             <div class="config-content">
 
-                <!-- ══ ABA: EQUIPAMENTOS ══ -->
-                <div class="config-panel active" id="panel-equipamentos">
+                <!-- ══ ABA: PARQUE ══ -->
+                <div class="config-panel active" id="panel-parque">
                     <div class="infra-toolbar">
                         <div class="infra-search">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -218,24 +218,28 @@
                                 <circle cx="11" cy="11" r="8" />
                                 <path d="m21 21-4.3-4.3" />
                             </svg>
-                            <input type="text" placeholder="Buscar por identificação, local ou tipo…"
+                            <input type="text" placeholder="Buscar por nome, IP, hostname, usuário ou setor…"
                                 oninput="filterInfraEquip(this.value)">
                         </div>
-                        <select id="infra-filtro-tipo" class="infra-inp infra-filtro-sel"
-                            onchange="setInfraFiltroTipo(this.value)">
-                            <option value="">Todos os tipos</option>
+                        <select id="infra-filtro-cat" class="infra-inp infra-filtro-sel"
+                            onchange="setInfraFiltro('categoria', this.value)">
+                            <option value="">Todas as categorias</option>
+                        </select>
+                        <select id="infra-filtro-setor" class="infra-inp infra-filtro-sel"
+                            onchange="setInfraFiltro('setor', this.value)">
+                            <option value="">Todos os setores</option>
+                        </select>
+                        <select id="infra-filtro-status" class="infra-inp infra-filtro-sel"
+                            onchange="setInfraFiltro('status', this.value)">
+                            <option value="">Todos os status</option>
+                        </select>
+                        <select id="infra-filtro-mapa" class="infra-inp infra-filtro-sel"
+                            onchange="setInfraFiltro('mapa', this.value)">
+                            <option value="">No mapa e fora</option>
+                            <option value="no">No mapa</option>
+                            <option value="fora">Fora do mapa</option>
                         </select>
                         <div class="infra-toolbar-actions">
-                            <button id="infra-btn-tipos" class="btn-secondary" style="display:none;"
-                                onclick="openInfraTiposModal()">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path
-                                        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                                    <circle cx="12" cy="12" r="3" />
-                                </svg>
-                                Gerenciar tipos
-                            </button>
                             <button id="infra-btn-novo" class="btn-primary" style="display:none;"
                                 onclick="openInfraEquipForm()">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -246,10 +250,11 @@
                             </button>
                         </div>
                     </div>
+                    <div class="infra-cats" id="infra-cats"></div>
                     <div class="infra-equip-grid" id="infra-equip-grid"></div>
                 </div>
 
-                <!-- ══ ABA: MAPA (Fase 2) ══ -->
+                <!-- ══ ABA: MAPA ══ -->
                 <div class="config-panel" id="panel-mapa">
                     <div class="infra-soon">
                         <div class="infra-soon-ico">
@@ -260,11 +265,9 @@
                                 <path d="M15 5.764v15M9 3.236v15" />
                             </svg>
                         </div>
-                        <div class="infra-soon-title">Mapa — em breve</div>
-                        <div class="infra-soon-msg">A planta da fábrica (exportada do DWG) com os pins dos equipamentos,
-                            câmeras
-                            com direção e status do CFTV entra na próxima fase. Primeiro construímos a base: os
-                            Equipamentos.</div>
+                        <div class="infra-soon-title">Mapa — próxima entrega</div>
+                        <div class="infra-soon-msg">Plantas do 1º e 2º pavimento com editor e Vista Técnica dos
+                            roteadores.</div>
                     </div>
                 </div>
 

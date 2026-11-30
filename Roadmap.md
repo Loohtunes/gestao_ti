@@ -2,7 +2,7 @@
 
 > Plataforma interna da Premovale · foco atual: módulo T.I.
 > Prod: `ti.premovale.com.br` (`chamados-p`) · Dev: `chamados-dev-1650a`
-> Última revisão: 17/11/2026
+> Última revisão: 30/11/2026
 
 ## Em andamento
 
@@ -13,12 +13,14 @@
 - [x] Impressão por lista fixa (JS + CSS + HTML)
 - [ ] Validação no ambiente de teste
 
-### Infraestrutura Fase 1 → produção
-> Equipamentos validados em dev, falta publicar
-- [x] Aba Equipamentos (cadastro, foto e ícone por tipo)
-- [x] Regras do Firestore em dev (`infra_tipos`, `infra_equipamentos`)
-- [x] Regras do Firestore em prod
-- [ ] Deploy no `chamados-p`
+### Infraestrutura — Parque administrativo
+> Computadores, notebooks, impressoras, roteadores e TVs da rede
+- [x] Categorias fixas no lugar dos tipos
+- [x] Dados de rede (IP, MAC, hostname) e Wi-Fi dos roteadores
+- [x] Filtros por categoria, setor, status e mapa
+- [ ] Validação no ambiente de teste
+- [ ] Limpeza dos registros da Fase 1 no dev (`infra_tipos` e equipamentos antigos)
+- [ ] Deploy no `chamados-p` (com as regras)
 
 ## Planejado
 
@@ -42,13 +44,23 @@
 - [ ] Central de notificações
 - [ ] Report de bugs
 
-### Infraestrutura Fase 2 — Mapa [bloqueado]
-> Planta em SVG com equipamentos, setores e câmeras
-- Bloqueio: SVG exportado do DWG com 85MB
-- [ ] Revisar camadas e nível de detalhe do SVG
-- [ ] Mapa com foco e zoom por setor
-- [ ] Câmeras com direção e status do CFTV
-- [ ] Relações do data center
+### Infraestrutura — Mapa interativo
+> Plantas do 1º e 2º pavimento com editor
+- Base: PDFs vetoriais do DWG (escala 1:100)
+- [ ] Imagens das plantas e paredes extraídas do PDF
+- [ ] Visualização por andar com zoom e camadas
+- [ ] Editor de paredes, salas, móveis e equipamentos
+- [ ] Alinhamento entre andares
+- [ ] Regras do Firestore (`infra_andares`)
+
+### Infraestrutura — Vista Técnica
+> Mapa de calor dos roteadores e áreas críticas
+- [ ] Cálculo de sinal multi-parede por banda
+- [ ] Vistas individual, por modelo e em conjunto
+- [ ] Simulação de posição com antes × depois
+- [ ] Medições reais e calibração
+- [ ] Relatório de áreas críticas, interferência e carga
+- [ ] Regras do Firestore (`infra_medicoes`)
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos
