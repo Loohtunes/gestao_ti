@@ -81,6 +81,9 @@ service cloud.firestore {
     match /infra_equipamentos/{doc} {
       allow read, write: if true;
     }
+    match /infra_andares/{doc} {
+      allow read, write: if true;
+    }
     // ── Bloquear qualquer outra coleção não listada ──
     match /{document=**} {
       allow read, write: if false;

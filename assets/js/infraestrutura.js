@@ -1,6 +1,6 @@
 // ===== SUBMÓDULO INFRAESTRUTURA (T.I) — Premovale =====
 // Parque de máquinas do administrativo (computadores, notebooks, impressoras,
-// roteadores e TVs). Mapa interativo e Vista Técnica entram nas próximas entregas.
+// roteadores e TVs). O Mapa fica em infra_mapa.js; a Vista Técnica entra na Entrega 3.
 // Padrões: modais custom (zero confirm/alert/prompt nativo), ícones Lucide inline.
 
 function toggleMenuSidebar() {
@@ -165,12 +165,18 @@ function initInfra() {
     openInfraTab('parque');
 }
 
-function openInfraTab(tab) {
+async function openInfraTab(tab) {
+    // Saindo do Mapa com edição pendente: confirma antes
+    const atual = document.querySelector('.config-tab.active')?.dataset.tab;
+    if (atual === 'mapa' && tab !== 'mapa' && typeof infraMapaPodeSair === 'function') {
+        if (!(await infraMapaPodeSair())) return;
+    }
     document.querySelectorAll('.config-tab').forEach(t =>
         t.classList.toggle('active', t.dataset.tab === tab));
     document.querySelectorAll('.config-panel').forEach(p =>
         p.classList.toggle('active', p.id === 'panel-' + tab));
     if (tab === 'parque') renderInfraEquip();
+    if (tab === 'mapa' && typeof infraMapaAbrir === 'function') infraMapaAbrir();
 }
 
 // ── Listeners / cargas ─────────────────────────────────────────────────────────
@@ -348,9 +354,9 @@ function _infraEquipCard(e) {
   </div>`;
 }
 
-// "Ver no mapa": o Mapa interativo chega na Entrega 2
-function verInfraNoMapa(id) {
-    openInfraTab('mapa');
+// "Ver no mapa": abre a aba Mapa no andar do equipamento e destaca o ponto
+async function verInfraNoMapa(id) {
+    await openInfraTab('mapa');
     if (typeof infraMapaFocar === 'function') infraMapaFocar(id);
 }
 

@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="assets/css/modals.css">
     <link rel="stylesheet" href="assets/css/configuracoes.css">
     <link rel="stylesheet" href="assets/css/infraestrutura.css">
+    <link rel="stylesheet" href="assets/css/infra_mapa.css">
 
 </head>
 
@@ -183,7 +184,7 @@
                     </svg>
                     Infraestrutura
                 </div>
-                <div class="config-header-sub">// Parque de máquinas do administrativo</div>
+                <div class="config-header-sub">// Parque de máquinas e mapa do administrativo</div>
                 <div class="config-tabs">
                     <button class="config-tab active" data-tab="parque" onclick="openInfraTab('parque')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -256,19 +257,7 @@
 
                 <!-- ══ ABA: MAPA ══ -->
                 <div class="config-panel" id="panel-mapa">
-                    <div class="infra-soon">
-                        <div class="infra-soon-ico">
-                            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                                <path
-                                    d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" />
-                                <path d="M15 5.764v15M9 3.236v15" />
-                            </svg>
-                        </div>
-                        <div class="infra-soon-title">Mapa — próxima entrega</div>
-                        <div class="infra-soon-msg">Plantas do 1º e 2º pavimento com editor e Vista Técnica dos
-                            roteadores.</div>
-                    </div>
+                    <div id="infra-mapa-root"></div>
                 </div>
 
             </div><!-- /.config-content -->
@@ -284,6 +273,7 @@
     <script src="assets/js/ui.js"></script>
     <script src="assets/js/auth.js"></script>
     <script src="assets/js/infraestrutura.js"></script>
+    <script src="assets/js/infra_mapa.js"></script>
 </body>
 
 </html>

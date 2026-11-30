@@ -18,7 +18,7 @@
 - [x] Categorias fixas no lugar dos tipos
 - [x] Dados de rede (IP, MAC, hostname) e Wi-Fi dos roteadores
 - [x] Filtros por categoria, setor, status e mapa
-- [ ] Validação no ambiente de teste
+- [x] Validação no ambiente de teste
 - [ ] Limpeza dos registros da Fase 1 no dev (`infra_tipos` e equipamentos antigos)
 - [ ] Deploy no `chamados-p` (com as regras)
 
@@ -46,12 +46,14 @@
 
 ### Infraestrutura — Mapa interativo
 > Plantas do 1º e 2º pavimento com editor
-- Base: PDFs vetoriais do DWG (escala 1:100)
-- [ ] Imagens das plantas e paredes extraídas do PDF
-- [ ] Visualização por andar com zoom e camadas
-- [ ] Editor de paredes, salas, móveis e equipamentos
-- [ ] Alinhamento entre andares
-- [ ] Regras do Firestore (`infra_andares`)
+- Base: PDFs vetoriais do DWG, escala calibrada pelas cotas
+- [x] Imagens das plantas e paredes extraídas do PDF
+- [x] Visualização por andar com zoom e camadas
+- [x] Editor de paredes, salas, móveis e equipamentos
+- [x] Alinhamento entre andares
+- [ ] Regras do Firestore (`infra_andares`) em dev e prod
+- [ ] Validação no ambiente de teste
+- [ ] Revisão das paredes e materiais
 
 ### Infraestrutura — Vista Técnica
 > Mapa de calor dos roteadores e áreas críticas
@@ -60,7 +62,8 @@
 - [ ] Simulação de posição com antes × depois
 - [ ] Medições reais e calibração
 - [ ] Relatório de áreas críticas, interferência e carga
-- [ ] Regras do Firestore (`infra_medicoes`)
+- [ ] Catálogo de modelos de roteador no Firestore (`infra_modelos_rede`)
+- [ ] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`)
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos

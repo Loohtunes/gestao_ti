@@ -1,0 +1,1156 @@
+// ===== INFRAESTRUTURA — MAPA INTERATIVO (T.I) — Premovale =====
+// Plantas por andar (imagem de fundo + paredes, salas, móveis e equipamentos em metros),
+// com editor para admins do T.I. Coordenadas locais do andar em metros; "offset" alinha
+// os andares entre si (coordenada global = local + offset), usado pela Vista Técnica.
+// Depende de infraestrutura.js (helpers _infra*, _infraEquip, _infraCanManage).
+
+// ── Catálogos ────────────────────────────────────────────────────────────────
+const INFRA_PLANTAS = [
+    { key: '1-pavimento', nome: '1º Pavimento' },
+    { key: '2-pavimento', nome: '2º Pavimento' },
+];
+const INFRA_MATERIAIS = [
+    { key: 'alvenaria', label: 'Alvenaria' },
+    { key: 'concreto', label: 'Concreto' },
+    { key: 'drywall', label: 'Drywall' },
+    { key: 'divisoria', label: 'Divisória' },
+    { key: 'vidro', label: 'Vidro' },
+    { key: 'madeira', label: 'Porta de madeira' },
+    { key: 'metal', label: 'Metal' },
+];
+const INFRA_MOVEIS_LIB = [
+    { key: 'lib:mesa', label: 'Mesa reta', d: 'M-0.6 -0.3H0.6V0.3H-0.6Z' },
+    { key: 'lib:mesa-l', label: 'Mesa em L', d: 'M-0.75 -0.75H0.75V-0.15H-0.15V0.75H-0.75Z' },
+    { key: 'lib:reuniao', label: 'Mesa de reunião', d: 'M-1.2 -0.5H1.2V0.5H-1.2Z' },
+    { key: 'lib:redonda', label: 'Mesa redonda', d: 'M0 -0.6A0.6 0.6 0 1 1 0 0.6A0.6 0.6 0 1 1 0 -0.6Z' },
+    { key: 'lib:cadeira', label: 'Cadeira', d: 'M-0.22 -0.18H0.22V0.24H-0.22Z M-0.24 -0.26H0.24' },
+    { key: 'lib:armario', label: 'Armário', d: 'M-0.45 -0.25H0.45V0.25H-0.45Z M0 -0.25V0.25' },
+    { key: 'lib:rack', label: 'Rack', d: 'M-0.3 -0.4H0.3V0.4H-0.3Z M-0.3 -0.4L0.3 0.4' },
+];
+const MP_TOOLS = [
+    { key: 'sel', label: 'Selecionar', ico: '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>' },
+    { key: 'parede', label: 'Parede', ico: '<path d="M3 21 21 3"/><circle cx="3" cy="21" r="1.5"/><circle cx="21" cy="3" r="1.5"/>' },
+    { key: 'sala', label: 'Sala', ico: '<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><rect width="10" height="8" x="7" y="8" rx="1"/>' },
+    { key: 'movel', label: 'Móvel', ico: '<path d="M3 10h18M5 10v10M19 10v10M7 10V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4"/>' },
+    { key: 'equip', label: 'Equipamento', ico: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>' },
+    { key: 'escala', label: 'Escala', ico: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>' },
+    { key: 'alinhar', label: 'Alinhar andar', ico: '<path d="M12 2v20M2 12h20"/><path d="m15 5-3-3-3 3M15 19l-3 3-3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>' },
+];
+const MP_SNAP = 0.05;           // grade de encaixe (m)
+const MP_SNAP_PX = 10;          // raio de ímã em pontos existentes (px de tela)
+
+// ── Estado ───────────────────────────────────────────────────────────────────
+let _mpAndares = [];
+let _mpAndarId = null;
+let _mpUnsub = null;
+let _mpIniciado = false;
+let _mpPlantaCache = {};
+let _mpView = null;              // viewBox {x,y,w,h} (m)
+let _mpViewPorAndar = {};
+let _mpEdit = false;
+let _mpDraft = null;             // cópia editável do andar
+let _mpBaseRev = 0;
+let _mpEqPend = {};              // id equipamento -> pos | null (alterações não salvas)
+let _mpUndo = [], _mpRedo = [];
+let _mpDirty = false;
+let _mpTool = 'sel';
+let _mpSel = [];                 // [{k:'parede'|'sala'|'movel'|'equip', id}]
+let _mpTab = 'sel';              // aba do painel lateral
+let _mpLib = 'lib:mesa';         // móvel escolhido na biblioteca
+let _mpEqPlace = null;           // equipamento escolhido para posicionar
+let _mpRefId = '';               // andar de referência (fantasma)
+let _mpDrag = null;
+let _mpTmp = null;               // estado temporário da ferramenta (parede/sala/escala/alinhar)
+let _mpHover = null;
+let _mpFoco = null;              // equipamento destacado ("Ver no mapa")
+let _mpFocoPend = null;          // "Ver no mapa" pedido antes dos andares carregarem
+let _mpCarregado = false;
+let _mpBusca = '';
+let _mpSpace = false;
+let _mpUltClique = null;
+let _mpCam = (() => {
+    const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true };
+    try { return Object.assign(def, JSON.parse(localStorage.getItem('infra-mapa-camadas') || '{}')); } catch (e) { return def; }
+})();
+
+// ── Utilidades ───────────────────────────────────────────────────────────────
+const _mpClone = o => JSON.parse(JSON.stringify(o));
+const _mpId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const _mpR = (v, n) => { const f = Math.pow(10, n == null ? 3 : n); return Math.round(v * f) / f; };
+const _mpSnapV = v => Math.round(v / MP_SNAP) * MP_SNAP;
+function _mpIcoSvg(inner, s) { s = s || 16; return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`; }
+function _mpAndarSalvo() { return _mpAndares.find(a => a.id === _mpAndarId) || null; }
+function _mpAndar() { return _mpEdit ? _mpDraft : _mpAndarSalvo(); }
+function _mpModelo(a, m) {
+    if (m && m.startsWith('lib:')) return INFRA_MOVEIS_LIB.find(x => x.key === m) || INFRA_MOVEIS_LIB[0];
+    return (a.modelos || {})[m] || null;
+}
+function _mpEqPos(e) { return Object.prototype.hasOwnProperty.call(_mpEqPend, e.id) ? _mpEqPend[e.id] : (e.pos || null); }
+function _mpEquipDoAndar(id) { return (_infraEquip || []).filter(e => { const p = _mpEqPos(e); return p && p.andarId === id; }); }
+function _mpSvg() { return document.getElementById('mp-svg'); }
+function _mpPxM() {   // metros por pixel de tela
+    const svg = _mpSvg(); if (!svg || !_mpView) return 0.05;
+    const r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return 0.05;
+    return Math.max(_mpView.w / r.width, _mpView.h / r.height);
+}
+function _mpPt(ev) {
+    const svg = _mpSvg(); const p = svg.createSVGPoint();
+    p.x = ev.clientX; p.y = ev.clientY;
+    const r = p.matrixTransform(svg.getScreenCTM().inverse());
+    return { x: r.x, y: r.y };
+}
+function _mpDist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function _mpDistSeg(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    let t = L ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L : 0; t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+function _mpCentroide(pts) {
+    let x = 0, y = 0; pts.forEach(p => { x += p[0]; y += p[1]; });
+    return { x: x / pts.length, y: y / pts.length };
+}
+// Ímã: pontas de paredes e vértices de salas; senão grade. Shift trava ortogonal em relação a "de".
+function _mpSnap(p, de, ev, ignorar) {
+    const a = _mpAndar(); const lim = MP_SNAP_PX * _mpPxM();
+    let best = null, bd = lim;
+    if (a) {
+        (a.paredes || []).forEach(w => {
+            if (ignorar && ignorar === w.id) return;
+            [[w.x1, w.y1], [w.x2, w.y2]].forEach(q => {
+                const d = Math.hypot(p.x - q[0], p.y - q[1]); if (d < bd) { bd = d; best = { x: q[0], y: q[1] }; }
+            });
+        });
+        (a.salas || []).forEach(s => s.pts.forEach(q => {
+            const d = Math.hypot(p.x - q[0], p.y - q[1]); if (d < bd) { bd = d; best = { x: q[0], y: q[1] }; }
+        }));
+    }
+    let r = best || { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
+    if (de && ev && ev.shiftKey) {
+        if (Math.abs(r.x - de.x) > Math.abs(r.y - de.y)) r = { x: r.x, y: de.y }; else r = { x: de.x, y: r.y };
+    }
+    return { x: _mpR(r.x), y: _mpR(r.y) };
+}
+
+// O Firestore não aceita lista dentro de lista: os cantos das salas são gravados
+// como [{x,y}] e convertidos para [[x,y]] na memória.
+function _mpLerAndar(a) {
+    if (Array.isArray(a.salas)) a.salas = a.salas.map(sl => Object.assign({}, sl, {
+        pts: (sl.pts || []).map(q => Array.isArray(q) ? q : [q.x, q.y]),
+    }));
+    return a;
+}
+function _mpGravarAndar(a) {
+    a.salas = (a.salas || []).map(sl => Object.assign({}, sl, { pts: (sl.pts || []).map(q => ({ x: q[0], y: q[1] })) }));
+    return a;
+}
+
+// ── Entrada na aba ───────────────────────────────────────────────────────────
+function infraMapaAbrir() {
+    if (!_mpIniciado) {
+        _mpIniciado = true;
+        _mpMontarEstrutura();
+        _mpUnsub = db.collection('infra_andares').onSnapshot(snap => {
+            _mpAndares = snap.docs.map(d => _mpLerAndar({ id: d.id, ...d.data() }))
+                .sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || (a.nome || '').localeCompare(b.nome || ''));
+            if (!_mpAndares.find(a => a.id === _mpAndarId)) _mpAndarId = _mpAndares[0]?.id || null;
+            _mpCarregado = true;
+            _mpAtualizarTudo();
+            if (_mpFocoPend) { const id = _mpFocoPend; _mpFocoPend = null; infraMapaFocar(id); }
+        }, err => { console.error('[infra_andares]', err); showNotification('Erro ao carregar o mapa. Verifique as regras do Firestore.', 'error'); });
+        window.addEventListener('resize', () => { if (_mpVisivel()) _mpRender(); });
+        window.addEventListener('beforeunload', ev => { if (_mpEdit && _mpDirty) { ev.preventDefault(); ev.returnValue = ''; } });
+        document.addEventListener('keydown', _mpKey);
+        document.addEventListener('keyup', ev => { if (ev.code === 'Space') { _mpSpace = false; } });
+    } else _mpAtualizarTudo();
+}
+function _mpVisivel() { return !!document.getElementById('panel-mapa')?.classList.contains('active'); }
+
+// Chamado ao sair da aba Mapa: protege alterações não salvas
+function infraMapaPodeSair() {
+    if (!(_mpEdit && _mpDirty)) { return Promise.resolve(true); }
+    return _infraConfirm('Sair sem salvar?', 'As alterações do mapa serão perdidas.', { ok: 'Descartar', danger: true })
+        .then(ok => { if (ok) _mpSairEdicao(); return ok; });
+}
+
+// "Ver no mapa" a partir do Parque
+function infraMapaFocar(eqId) {
+    const go = () => {
+        const e = (_infraEquip || []).find(x => x.id === eqId); const p = e && _mpEqPos(e);
+        if (!p) return;
+        if (p.andarId !== _mpAndarId) { if (_mpEdit) return; _mpAndarId = p.andarId; _mpView = null; }
+        _mpFoco = eqId;
+        _mpAtualizarTudo();
+        _mpView = { x: p.x - 6, y: p.y - 4, w: 12, h: 8 };
+        _mpRender();
+        setTimeout(() => { if (_mpFoco === eqId) { _mpFoco = null; _mpRender(); } }, 4000);
+    };
+    if (!_mpCarregado) { _mpFocoPend = eqId; if (!_mpIniciado) infraMapaAbrir(); } else go();
+}
+
+// Parque avisa quando equipamentos mudam
+function onInfraEquipChange() { if (_mpIniciado && _mpVisivel()) { _mpRenderPainel(); _mpRender(); } }
+
+// ── Estrutura da tela ────────────────────────────────────────────────────────
+function _mpMontarEstrutura() {
+    const root = document.getElementById('infra-mapa-root'); if (!root) return;
+    root.innerHTML = `
+    <div class="mp-top">
+      <div class="mp-andares" id="mp-andares"></div>
+      <div class="mp-modo">
+        <button type="button" class="on">Planta</button>
+        <button type="button" disabled title="Próxima entrega">Vista Técnica</button>
+      </div>
+      <div class="mp-top-r" id="mp-top-r"></div>
+    </div>
+    <div class="mp-tools" id="mp-tools" style="display:none;"></div>
+    <div class="mp-body">
+      <div class="mp-canvas" id="mp-canvas">
+        <svg id="mp-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+          <g id="mp-content"></g>
+        </svg>
+        <div class="mp-zoom">
+          <button type="button" title="Aproximar" onclick="_mpZoomBtn(1/1.3)">+</button>
+          <button type="button" title="Afastar" onclick="_mpZoomBtn(1.3)">−</button>
+          <button type="button" title="Ajustar à tela" onclick="_mpFit(true)">${_mpIcoSvg('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', 14)}</button>
+        </div>
+        <div class="mp-hint" id="mp-hint"></div>
+        <div class="mp-pop" id="mp-pop" style="display:none;"></div>
+        <div class="mp-empty" id="mp-empty" style="display:none;"></div>
+      </div>
+      <aside class="mp-side" id="mp-side"></aside>
+    </div>`;
+    const svg = _mpSvg();
+    svg.addEventListener('pointerdown', _mpDown);
+    svg.addEventListener('pointermove', _mpMove);
+    svg.addEventListener('pointerup', _mpUp);
+    svg.addEventListener('pointerleave', () => { if (_mpTmp && _mpTmp.cursor) { _mpTmp.cursor = null; _mpRender(); } });
+    svg.addEventListener('contextmenu', ev => { if (_mpEdit) { ev.preventDefault(); _mpEncerrarFerramenta(); } });
+    svg.addEventListener('wheel', _mpWheel, { passive: false });
+    svg.addEventListener('dragover', ev => { if (_mpEdit) ev.preventDefault(); });
+    svg.addEventListener('drop', ev => {
+        if (!_mpEdit) return; ev.preventDefault();
+        const id = ev.dataTransfer.getData('text/infra-equip'); if (id) _mpColocarEquip(id, _mpPt(ev));
+    });
+}
+
+function _mpAtualizarTudo() {
+    if (!document.getElementById('mp-svg')) return;
+    _mpRenderTopo();
+    _mpRenderTools();
+    _mpRenderPainel();
+    const empty = document.getElementById('mp-empty');
+    const temAndar = !!_mpAndar();
+    if (empty) {
+        empty.style.display = temAndar ? 'none' : 'flex';
+        if (!temAndar) empty.innerHTML = `
+        <div class="infra-empty">
+          <div class="infra-empty-ico">${_infraIco('map-pin', 30)}</div>
+          <div class="infra-empty-title">Nenhum andar ainda</div>
+          <div class="infra-empty-msg">${_infraCanManage ? 'Crie os andares a partir das plantas do administrativo.' : 'O mapa ainda não foi montado.'}</div>
+          ${_infraCanManage ? `<button class="btn-primary" style="margin-top:1rem;" onclick="_mpCriarAndaresPadrao()">Criar 1º e 2º pavimento</button>` : ''}
+        </div>`;
+    }
+    if (!_mpView && temAndar) _mpFit(false); else _mpRender();
+}
+
+function _mpRenderTopo() {
+    const box = document.getElementById('mp-andares'); if (!box) return;
+    box.innerHTML = _mpAndares.map(a =>
+        `<button type="button" class="mp-andar ${a.id === _mpAndarId ? 'on' : ''}" onclick="_mpTrocarAndar('${a.id}')">${_infraEsc(a.nome || 'Andar')}</button>`).join('')
+        + (_mpEdit ? `<button type="button" class="mp-andar mp-andar-add" title="Novo andar" onclick="_mpNovoAndarForm()">+</button>` : '');
+    const r = document.getElementById('mp-top-r'); if (!r) return;
+    if (_mpEdit) {
+        r.innerHTML = `
+        <button type="button" class="mp-ibtn" title="Desfazer (Ctrl+Z)" onclick="_mpDesfazer()" ${_mpUndo.length ? '' : 'disabled'}>${_mpIcoSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', 15)}</button>
+        <button type="button" class="mp-ibtn" title="Refazer (Ctrl+Y)" onclick="_mpRefazer()" ${_mpRedo.length ? '' : 'disabled'}>${_mpIcoSvg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>', 15)}</button>
+        <button type="button" class="mp-ibtn" title="Configurar andar" onclick="_mpAndarForm()">${_mpIcoSvg('<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>', 15)}</button>
+        <button type="button" class="btn-secondary" onclick="_mpCancelarEdicao()">Cancelar</button>
+        <button type="button" class="btn-primary" onclick="_mpSalvar()" ${_mpDirty ? '' : 'disabled'}>Salvar</button>`;
+    } else {
+        r.innerHTML = (_infraCanManage && _mpAndar()) ? `<button type="button" class="btn-primary" onclick="_mpEntrarEdicao()">${_mpIcoSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>', 14)} Editar mapa</button>` : '';
+    }
+}
+
+function _mpRenderTools() {
+    const box = document.getElementById('mp-tools'); if (!box) return;
+    box.style.display = _mpEdit ? 'flex' : 'none';
+    if (!_mpEdit) { _mpHint(); return; }
+    box.innerHTML = MP_TOOLS.map(t =>
+        `<button type="button" class="mp-tool ${_mpTool === t.key ? 'on' : ''}" onclick="_mpSetTool('${t.key}')" title="${t.label}">${_mpIcoSvg(t.ico, 15)}<span>${t.label}</span></button>`).join('');
+    _mpHint();
+}
+
+function _mpHint() {
+    const h = document.getElementById('mp-hint'); if (!h) return;
+    const t = {
+        sel: 'Clique para selecionar · Shift soma · arraste no vazio para selecionar vários · R gira 90°',
+        parede: 'Clique no início e no fim · Shift trava reto · Esc ou botão direito encerra',
+        sala: 'Clique nos cantos · duplo clique ou clique no 1º ponto fecha',
+        movel: 'Escolha o móvel no painel e clique no mapa',
+        equip: 'Arraste da lista ou escolha e clique no mapa',
+        escala: _mpTmp && _mpTmp.a ? 'Clique no segundo ponto da medida' : 'Clique no primeiro ponto de uma medida conhecida',
+        alinhar: !_mpRefId ? 'Escolha o andar de referência no painel' : (_mpTmp && _mpTmp.a ? 'Clique no mesmo ponto no andar de referência (contorno tracejado)' : 'Clique num ponto deste andar (ex.: canto da escada)'),
+    };
+    h.textContent = _mpEdit ? (t[_mpTool] || '') : 'Arraste para mover · roda do mouse para zoom · clique num equipamento para ver os dados';
+}
+
+// ── Painel lateral ───────────────────────────────────────────────────────────
+function _mpRenderPainel() {
+    const side = document.getElementById('mp-side'); if (!side) return;
+    const a = _mpAndar();
+    if (!a) { side.innerHTML = ''; return; }
+    const tabs = _mpEdit
+        ? [['sel', 'Seleção'], ['equip', 'Equipamentos'], ['cam', 'Camadas']]
+        : [['busca', 'Equipamentos'], ['cam', 'Camadas']];
+    if (!tabs.some(t => t[0] === _mpTab)) _mpTab = tabs[0][0];
+    let corpo = '';
+    if (_mpTab === 'cam') corpo = _mpPainelCamadas();
+    else if (_mpTab === 'equip' || _mpTab === 'busca') corpo = _mpPainelEquip();
+    else corpo = _mpPainelSel();
+    side.innerHTML = `<div class="mp-side-tabs">${tabs.map(t => `<button type="button" class="${_mpTab === t[0] ? 'on' : ''}" onclick="_mpSetTab('${t[0]}')">${t[1]}</button>`).join('')}</div><div class="mp-side-body">${corpo}</div>`;
+}
+function _mpSetTab(t) { _mpTab = t; _mpRenderPainel(); }
+
+function _mpPainelCamadas() {
+    const item = (k, lbl) => `<label class="mp-chk"><input type="checkbox" ${_mpCam[k] ? 'checked' : ''} onchange="_mpCamada('${k}', this.checked)"> ${lbl}</label>`;
+    const leg = INFRA_MATERIAIS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key}"></i>${m.label}</span>`).join('');
+    const a = _mpAndar();
+    return `<div class="mp-sec">Mostrar</div>
+      ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}
+      <div class="mp-sec">Materiais das paredes</div><div class="mp-legs">${leg}</div>
+      <div class="mp-sec">Andar</div>
+      <div class="mp-kv"><span>Tamanho</span><b>${_mpR(a.largura || 0, 1)} × ${_mpR(a.altura || 0, 1)} m</b></div>
+      <div class="mp-kv"><span>Paredes</span><b>${(a.paredes || []).length}</b></div>
+      <div class="mp-kv"><span>Móveis</span><b>${(a.moveis || []).length}</b></div>
+      <div class="mp-kv"><span>Equipamentos</span><b>${_mpEquipDoAndar(a.id).length}</b></div>
+      ${a.atualizadoPor ? `<div class="mp-kv"><span>Atualizado por</span><b>${_infraEsc(a.atualizadoPor)}</b></div>` : ''}`;
+}
+function _mpCamada(k, v) {
+    _mpCam[k] = !!v;
+    try { localStorage.setItem('infra-mapa-camadas', JSON.stringify(_mpCam)); } catch (e) { }
+    _mpRender();
+}
+
+function _mpPainelEquip() {
+    const a = _mpAndar();
+    const b = (_mpBusca || '').toLowerCase();
+    const filtra = e => !b || [e.identificacao, e.ip, e.responsavel, e.setor].some(x => (x || '').toLowerCase().includes(b));
+    const linha = (e, arrastavel) => {
+        const c = _infraCat(e.categoria);
+        return `<div class="mp-eq-row ${_mpEqPlace === e.id ? 'on' : ''}" ${arrastavel ? `draggable="true" ondragstart="event.dataTransfer.setData('text/infra-equip','${e.id}')" onclick="_mpEscolherEquip('${e.id}')"` : `onclick="_mpIrEquip('${e.id}')"`} style="--cat:${c.cor};">
+        <span class="mp-eq-ico">${_infraIco(c.icone, 14)}</span>
+        <span class="mp-eq-nome">${_infraEsc(e.identificacao)}<small>${_infraEsc(e.ip || c.label)}</small></span>
+      </div>`;
+    };
+    const busca = `<input class="infra-inp mp-busca" type="text" placeholder="Buscar equipamento…" value="${_infraEsc(_mpBusca)}" oninput="_mpBuscar(this.value)">`;
+    const noAndar = _mpEquipDoAndar(a.id).filter(filtra).sort((x, y) => (x.identificacao || '').localeCompare(y.identificacao || '', 'pt-BR', { numeric: true }));
+    if (!_mpEdit) {
+        return busca + `<div class="mp-sec">Neste andar (${noAndar.length})</div>` +
+            (noAndar.length ? noAndar.map(e => linha(e, false)).join('') : '<div class="mp-vazio">Nenhum equipamento posicionado.</div>');
+    }
+    const fora = (_infraEquip || []).filter(e => !_mpEqPos(e)).filter(filtra).sort((x, y) => (x.identificacao || '').localeCompare(y.identificacao || '', 'pt-BR', { numeric: true }));
+    return busca + `<div class="mp-sec">Fora do mapa (${fora.length})</div>` +
+        (fora.length ? fora.map(e => linha(e, true)).join('') : '<div class="mp-vazio">Todos estão no mapa. \u{1F44C}</div>') +
+        `<div class="mp-sec">Neste andar (${noAndar.length})</div>` + noAndar.map(e => linha(e, false)).join('');
+}
+function _mpBuscar(v) {
+    _mpBusca = v || '';
+    const side = document.getElementById('mp-side');
+    const pos = side?.querySelector('.mp-busca')?.selectionStart;
+    _mpRenderPainel();
+    const inp = side?.querySelector('.mp-busca'); if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (e) { } }
+}
+function _mpEscolherEquip(id) {
+    _mpEqPlace = _mpEqPlace === id ? null : id;
+    if (_mpTool !== 'equip') { _mpTool = 'equip'; _mpRenderTools(); }
+    _mpRenderPainel();
+}
+function _mpIrEquip(id) {
+    const e = (_infraEquip || []).find(x => x.id === id); const p = e && _mpEqPos(e); if (!p) return;
+    _mpView = { x: p.x - 5, y: p.y - 3.5, w: 10, h: 7 };
+    if (_mpEdit) { _mpSel = [{ k: 'equip', id }]; _mpTab = 'sel'; _mpRenderPainel(); } else _mpAbrirPop(id);
+    _mpRender();
+}
+
+function _mpPainelSel() {
+    const a = _mpDraft;
+    if (_mpTool === 'movel') {
+        return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
+            `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
+              <svg viewBox="-1.3 -1.3 2.6 2.6" width="46" height="46"><path d="${m.d}" fill="none" stroke="currentColor" stroke-width="0.06"/></svg><span>${m.label}</span></button>`).join('') +
+            `</div><div class="mp-dica">Os móveis importados da planta podem ser duplicados com Ctrl+D.</div>`;
+    }
+    if (_mpTool === 'alinhar') {
+        const outros = _mpAndares.filter(x => x.id !== a.id);
+        return `<div class="mp-sec">Andar de referência</div>
+          <select class="infra-inp" onchange="_mpSetRef(this.value)"><option value="">Nenhum</option>${outros.map(o => `<option value="${o.id}" ${_mpRefId === o.id ? 'selected' : ''}>${_infraEsc(o.nome)}</option>`).join('')}</select>
+          <div class="mp-dica">As paredes do andar de referência aparecem tracejadas. Clique num ponto deste andar e depois no mesmo ponto do tracejado.</div>
+          <div class="mp-kv"><span>Deslocamento</span><b>${_mpR((a.offset || {}).x || 0, 2)} ; ${_mpR((a.offset || {}).y || 0, 2)} m</b></div>`;
+    }
+    if (!_mpSel.length) return `<div class="mp-vazio">Nada selecionado.</div><div class="mp-dica">Atalhos: Delete exclui · Ctrl+D duplica · R gira 90° · Ctrl+Z desfaz · Espaço + arrastar move a vista</div>`;
+    if (_mpSel.length > 1) {
+        return `<div class="mp-sec">${_mpSel.length} itens selecionados</div>
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>` +
+            (_mpSel.every(s => s.k === 'parede') ? `<label class="infra-lbl">Material</label><select class="infra-inp" onchange="_mpSetProp('mat', this.value)"><option value="">—</option>${INFRA_MATERIAIS.map(m => `<option value="${m.key}">${m.label}</option>`).join('')}</select>` : '');
+    }
+    const s = _mpSel[0];
+    if (s.k === 'parede') {
+        const w = a.paredes.find(x => x.id === s.id); if (!w) return '';
+        const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+        return `<div class="mp-sec">Parede</div>
+          <div class="mp-kv"><span>Comprimento</span><b>${_mpR(L, 2)} m</b></div>
+          <label class="infra-lbl">Material</label>
+          <select class="infra-inp" onchange="_mpSetProp('mat', this.value)">${INFRA_MATERIAIS.map(m => `<option value="${m.key}" ${w.mat === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+          <label class="infra-lbl">Espessura (m)</label>
+          <input class="infra-inp infra-mono" type="number" step="0.01" min="0.02" max="1" value="${w.esp}" onchange="_mpSetProp('esp', this.value)">
+          <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir parede</button></div>`;
+    }
+    if (s.k === 'sala') {
+        const sl = a.salas.find(x => x.id === s.id); if (!sl) return '';
+        const setores = (_infraSetores || []).map(x => `<option value="${_infraEsc(x.nome)}" ${sl.setor === x.nome ? 'selected' : ''}>${_infraEsc(x.nome)}</option>`).join('');
+        return `<div class="mp-sec">Sala</div>
+          <label class="infra-lbl">Nome</label>
+          <input class="infra-inp" type="text" maxlength="40" value="${_infraEsc(sl.nome || '')}" onchange="_mpSetProp('nome', this.value)">
+          <label class="infra-lbl">Setor</label>
+          <select class="infra-inp" onchange="_mpSetProp('setor', this.value)"><option value="">—</option>${setores}</select>
+          <div class="mp-kv"><span>Área</span><b>${_mpR(_mpArea(sl.pts), 1)} m²</b></div>
+          <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir sala</button></div>`;
+    }
+    if (s.k === 'movel') {
+        const m = a.moveis.find(x => x.id === s.id); if (!m) return '';
+        const lib = m.m.startsWith('lib:') ? INFRA_MOVEIS_LIB.find(x => x.key === m.m) : null;
+        return `<div class="mp-sec">${lib ? lib.label : 'Móvel da planta'}</div>
+          <label class="infra-lbl">Rotação (°)</label>
+          <input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)">
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>`;
+    }
+    if (s.k === 'equip') {
+        const e = (_infraEquip || []).find(x => x.id === s.id); if (!e) return '';
+        const c = _infraCat(e.categoria); const p = _mpEqPos(e) || {};
+        return `<div class="mp-sec">${_infraEsc(c.label)}</div>
+          <div class="mp-kv"><span>Nome</span><b>${_infraEsc(e.identificacao)}</b></div>
+          ${e.ip ? `<div class="mp-kv"><span>IP</span><b class="infra-mono">${_infraEsc(e.ip)}</b></div>` : ''}
+          <label class="infra-lbl">Rotação (°)</label>
+          <input class="infra-inp infra-mono" type="number" step="15" value="${p.rot || 0}" onchange="_mpSetProp('rot', this.value)">
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpRemoverDoMapa('${e.id}')">Tirar do mapa</button></div>`;
+    }
+    return '';
+}
+function _mpArea(pts) {
+    let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a[0] * b[1] - b[0] * a[1]; }
+    return Math.abs(s / 2);
+}
+
+// ── Render do SVG ────────────────────────────────────────────────────────────
+function _mpRender() {
+    const svg = _mpSvg(); if (!svg) return;
+    const a = _mpAndar();
+    const g = document.getElementById('mp-content');
+    if (!a) { g.innerHTML = ''; return; }
+    if (!_mpView) _mpView = { x: 0, y: 0, w: a.largura || 30, h: a.altura || 20 };
+    svg.setAttribute('viewBox', `${_mpView.x} ${_mpView.y} ${_mpView.w} ${_mpView.h}`);
+    const s = _mpPxM();
+    const sel = (k, id) => _mpSel.some(x => x.k === k && x.id === id);
+    let h = '';
+
+    if (_mpCam.planta && a.imagem) h += `<image href="${_infraEsc(a.imagem)}" x="0" y="0" width="${a.largura}" height="${a.altura}" preserveAspectRatio="none" class="mp-img"/>`;
+
+    // Andar de referência (fantasma) — só na ferramenta Alinhar
+    if (_mpEdit && _mpTool === 'alinhar' && _mpRefId) {
+        const ref = _mpAndares.find(x => x.id === _mpRefId);
+        if (ref) {
+            const ro = ref.offset || { x: 0, y: 0 }, to = a.offset || { x: 0, y: 0 };
+            const dx = (ro.x || 0) - (to.x || 0), dy = (ro.y || 0) - (to.y || 0);
+            h += `<g class="mp-ghost" transform="translate(${dx} ${dy})">` + (ref.paredes || []).map(w => `<line x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}"/>`).join('') + `</g>`;
+        }
+    }
+
+    if (_mpCam.salas) {
+        h += (a.salas || []).map(sl => {
+            const c = _mpCentroide(sl.pts);
+            return `<g class="mp-sala ${sel('sala', sl.id) ? 'sel' : ''}" data-k="sala" data-id="${sl.id}">
+              <polygon points="${sl.pts.map(p => p.join(',')).join(' ')}"/>
+              <text x="${c.x}" y="${c.y}" font-size="${Math.max(0.28, 13 * s)}">${_infraEsc(sl.nome || '')}</text></g>`;
+        }).join('');
+    }
+    if (_mpCam.moveis) {
+        h += (a.moveis || []).map(m => {
+            const md = _mpModelo(a, m.m); if (!md) return '';
+            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
+        }).join('');
+    }
+    if (_mpCam.paredes) {
+        const hit = _mpEdit ? Math.max(8 * s, 0.1) : 0;
+        h += (a.paredes || []).map(w => {
+            const cl = `mp-parede mp-mat-${w.mat || 'alvenaria'} ${sel('parede', w.id) ? 'sel' : ''}`;
+            const vis = `<line class="${cl}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(w.esp || 0.1, 2 * s)}"/>`;
+            const ht = hit ? `<line class="mp-hit" data-k="parede" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit, w.esp || 0)}"/>` : '';
+            return vis + ht;
+        }).join('');
+    }
+    if (_mpCam.equip) {
+        h += _mpEquipDoAndar(a.id).map(e => {
+            const p = _mpEqPos(e); const c = _infraCat(e.categoria); const st = _infraStatus(e.status);
+            const inner = INFRA_ICONES[c.icone] || INFRA_ICONES['box'];
+            const foco = _mpFoco === e.id ? `<circle r="22" class="mp-foco"/>` : '';
+            return `<g class="mp-eq ${sel('equip', e.id) ? 'sel' : ''}" data-k="equip" data-id="${e.id}" transform="translate(${p.x} ${p.y}) scale(${s})">
+              ${foco}<circle r="12" fill="${c.cor}" stroke="${st.key === 'ativo' ? '#fff' : st.cor}" stroke-width="2.5"/>
+              <g transform="rotate(${p.rot || 0}) translate(-7 -7) scale(0.5833)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</g>
+              <title>${_infraEsc(e.identificacao)}${e.ip ? ' · ' + _infraEsc(e.ip) : ''}</title></g>`;
+        }).join('');
+    }
+
+    // Alças da seleção
+    if (_mpEdit && _mpTool === 'sel' && _mpSel.length === 1) {
+        const it = _mpSel[0];
+        if (it.k === 'parede') {
+            const w = a.paredes.find(x => x.id === it.id);
+            if (w) h += [1, 2].map(i => `<circle class="mp-handle" data-k="h-end" data-i="${i}" cx="${w['x' + i]}" cy="${w['y' + i]}" r="${6 * s}"/>`).join('');
+        } else if (it.k === 'movel' || it.k === 'equip') {
+            const o = it.k === 'movel' ? a.moveis.find(x => x.id === it.id) : _mpEqPos((_infraEquip || []).find(x => x.id === it.id) || {});
+            if (o) {
+                const md = it.k === 'movel' ? _mpModelo(a, o.m) : null;
+                const raio = Math.max(md ? Math.max(md.w || 1.2, md.h || 1.2) / 2 : 0, 18 * s) + 14 * s;
+                const ang = ((o.rot || 0) - 90) * Math.PI / 180;
+                const hx = o.x + Math.cos(ang) * raio, hy = o.y + Math.sin(ang) * raio;
+                h += `<line class="mp-handle-ln" x1="${o.x}" y1="${o.y}" x2="${hx}" y2="${hy}" stroke-width="${1.2 * s}"/>
+                  <circle class="mp-handle rot" data-k="h-rot" cx="${hx}" cy="${hy}" r="${6 * s}"/>`;
+            }
+        }
+    }
+
+    // Prévias das ferramentas
+    const T = _mpTmp || {};
+    if (_mpEdit && _mpTool === 'parede' && T.a && T.cursor) {
+        const L = _mpDist(T.a, T.cursor);
+        h += `<line class="mp-prev" x1="${T.a.x}" y1="${T.a.y}" x2="${T.cursor.x}" y2="${T.cursor.y}" stroke-width="${Math.max(0.12, 2 * s)}"/>
+          <text class="mp-medida" x="${(T.a.x + T.cursor.x) / 2}" y="${(T.a.y + T.cursor.y) / 2 - 8 * s}" font-size="${12 * s}">${_mpR(L, 2)} m</text>`;
+    }
+    if (_mpEdit && _mpTool === 'sala' && T.pts && T.pts.length) {
+        const pts = T.pts.concat(T.cursor ? [[T.cursor.x, T.cursor.y]] : []);
+        h += `<polyline class="mp-prev-sala" points="${pts.map(p => p.join(',')).join(' ')}" stroke-width="${2 * s}"/>`;
+        h += T.pts.map((p, i) => `<circle class="mp-handle ${i === 0 ? 'rot' : ''}" cx="${p[0]}" cy="${p[1]}" r="${4 * s}"/>`).join('');
+    }
+    if (_mpEdit && (_mpTool === 'escala' || _mpTool === 'alinhar') && T.a) {
+        const b = T.cursor || T.a;
+        h += `<line class="mp-prev-med" x1="${T.a.x}" y1="${T.a.y}" x2="${b.x}" y2="${b.y}" stroke-width="${2 * s}"/><circle class="mp-handle" cx="${T.a.x}" cy="${T.a.y}" r="${5 * s}"/>`;
+        if (_mpTool === 'escala') h += `<text class="mp-medida" x="${(T.a.x + b.x) / 2}" y="${(T.a.y + b.y) / 2 - 8 * s}" font-size="${12 * s}">${_mpR(_mpDist(T.a, b), 2)} m</text>`;
+    }
+    if (_mpEdit && (_mpTool === 'movel' || (_mpTool === 'equip' && _mpEqPlace)) && T.cursor) {
+        if (_mpTool === 'movel') { const md = _mpModelo(a, _mpLib); h += `<path class="mp-movel mp-fantasma" transform="translate(${T.cursor.x} ${T.cursor.y})" d="${md.d}" vector-effect="non-scaling-stroke"/>`; }
+        else h += `<circle class="mp-fantasma-eq" cx="${T.cursor.x}" cy="${T.cursor.y}" r="${12 * s}"/>`;
+    }
+    if (_mpDrag && _mpDrag.mode === 'band' && _mpDrag.cur) {
+        const b0 = _mpDrag.p0, b1 = _mpDrag.cur;
+        h += `<rect class="mp-band" x="${Math.min(b0.x, b1.x)}" y="${Math.min(b0.y, b1.y)}" width="${Math.abs(b1.x - b0.x)}" height="${Math.abs(b1.y - b0.y)}" stroke-width="${s}"/>`;
+    }
+    g.innerHTML = h;
+    svg.classList.toggle('mp-editando', _mpEdit);
+    svg.dataset.tool = _mpEdit ? _mpTool : 'ver';
+}
+
+// ── Vista (zoom / pan / ajustar) ─────────────────────────────────────────────
+function _mpFit(render) {
+    const a = _mpAndar(); if (!a) return;
+    const svg = _mpSvg(); const r = svg.getBoundingClientRect();
+    let W = a.largura || 30, H = a.altura || 20;
+    const pad = 0.04;
+    let x = -W * pad, y = -H * pad; W *= 1 + 2 * pad; H *= 1 + 2 * pad;
+    if (r.width && r.height) {
+        const ar = r.width / r.height;
+        if (W / H > ar) { const nh = W / ar; y -= (nh - H) / 2; H = nh; } else { const nw = H * ar; x -= (nw - W) / 2; W = nw; }
+    }
+    _mpView = { x, y, w: W, h: H };
+    _mpRender();
+}
+function _mpZoomEm(p, f) {
+    const v = _mpView; const nw = Math.min(Math.max(v.w * f, 1.5), 400); f = nw / v.w;
+    _mpView = { x: p.x - (p.x - v.x) * f, y: p.y - (p.y - v.y) * f, w: v.w * f, h: v.h * f };
+    _mpRender();
+}
+function _mpZoomBtn(f) { if (!_mpView) return; _mpZoomEm({ x: _mpView.x + _mpView.w / 2, y: _mpView.y + _mpView.h / 2 }, f); }
+function _mpWheel(ev) {
+    if (!_mpView) return; ev.preventDefault();
+    _mpZoomEm(_mpPt(ev), ev.deltaY > 0 ? 1.15 : 1 / 1.15);
+}
+
+// ── Ponteiro ─────────────────────────────────────────────────────────────────
+function _mpAlvo(ev) {
+    const el = ev.target.closest && ev.target.closest('[data-k]');
+    return el ? { k: el.dataset.k, id: el.dataset.id, i: el.dataset.i } : null;
+}
+
+function _mpDown(ev) {
+    if (!_mpAndar()) return;
+    _mpFecharPop();
+    const p = _mpPt(ev);
+    // Pan: botão do meio, Espaço+arrastar ou fora da edição
+    if (ev.button === 1 || _mpSpace || (!_mpEdit && ev.button === 0)) {
+        const alvo = _mpAlvo(ev);
+        if (!_mpEdit && alvo && alvo.k === 'equip') { _mpDrag = { mode: 'click-eq', id: alvo.id, sx: ev.clientX, sy: ev.clientY }; return; }
+        _mpDrag = { mode: 'pan', sx: ev.clientX, sy: ev.clientY, v: Object.assign({}, _mpView), m: _mpPxM() };
+        _mpSvg().setPointerCapture(ev.pointerId); return;
+    }
+    if (ev.button !== 0 || !_mpEdit) return;
+    const T = _mpTmp || (_mpTmp = {});
+    // Duplo clique detectado à mão: o SVG é redesenhado entre os cliques e o
+    // navegador nem sempre dispara "dblclick" nesse caso.
+    const agora = Date.now(), ult = _mpUltClique;
+    _mpUltClique = { t: agora, x: ev.clientX, y: ev.clientY };
+    if (ult && agora - ult.t < 380 && Math.hypot(ev.clientX - ult.x, ev.clientY - ult.y) < 6 && (_mpTool === 'sala' || _mpTool === 'parede')) {
+        _mpUltClique = null; _mpDbl(ev); return;
+    }
+
+    if (_mpTool === 'parede') {
+        const q = _mpSnap(p, T.a, ev);
+        if (!T.a) { T.a = q; }
+        else if (_mpDist(T.a, q) > 0.05) {
+            _mpPushUndo();
+            _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: T.esp || 0.15, mat: T.mat || 'alvenaria' });
+            T.a = q; _mpMarcarSujo();
+        }
+        _mpRender(); return;
+    }
+    if (_mpTool === 'sala') {
+        const q = _mpSnap(p, T.pts && T.pts.length ? { x: T.pts[T.pts.length - 1][0], y: T.pts[T.pts.length - 1][1] } : null, ev);
+        T.pts = T.pts || [];
+        if (T.pts.length >= 3 && Math.hypot(q.x - T.pts[0][0], q.y - T.pts[0][1]) < 10 * _mpPxM()) { _mpFecharSala(); return; }
+        T.pts.push([q.x, q.y]); _mpRender(); return;
+    }
+    if (_mpTool === 'movel') {
+        const q = { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
+        _mpPushUndo();
+        const id = _mpId('m');
+        _mpDraft.moveis.push({ id, m: _mpLib, x: q.x, y: q.y, rot: 0 });
+        _mpMarcarSujo(); _mpRender(); return;
+    }
+    if (_mpTool === 'equip') { if (_mpEqPlace) _mpColocarEquip(_mpEqPlace, p); return; }
+    if (_mpTool === 'escala') {
+        const q = _mpSnap(p, T.a, ev);
+        if (!T.a) { T.a = q; _mpHint(); _mpRender(); }
+        else { const med = _mpDist(T.a, q); _mpTmp = null; _mpHint(); _mpRender(); if (med > 0.05) _mpEscalaForm(med); }
+        return;
+    }
+    if (_mpTool === 'alinhar') {
+        if (!_mpRefId) { showNotification('Escolha o andar de referência.', 'warn'); return; }
+        const q = { x: _mpR(p.x), y: _mpR(p.y) };
+        if (!T.a) { T.a = q; _mpHint(); _mpRender(); }
+        else {
+            _mpPushUndo();
+            const off = _mpDraft.offset || { x: 0, y: 0 };
+            _mpDraft.offset = { x: _mpR((off.x || 0) + q.x - T.a.x), y: _mpR((off.y || 0) + q.y - T.a.y) };
+            _mpTmp = null; _mpMarcarSujo(); _mpHint(); _mpRender(); _mpRenderPainel();
+            showNotification('Andar alinhado. Confira o tracejado. ✅', 'success');
+        }
+        return;
+    }
+
+    // Ferramenta Selecionar
+    const alvo = _mpAlvo(ev);
+    if (alvo && alvo.k === 'h-end') {
+        const w = _mpDraft.paredes.find(x => x.id === _mpSel[0].id);
+        _mpDrag = { mode: 'end', w, i: alvo.i, undo: false };
+    } else if (alvo && alvo.k === 'h-rot') {
+        const it = _mpSel[0];
+        _mpDrag = { mode: 'rot', it, undo: false };
+    } else if (alvo && ['parede', 'sala', 'movel', 'equip'].includes(alvo.k)) {
+        const ja = _mpSel.some(x => x.k === alvo.k && x.id === alvo.id);
+        if (ev.shiftKey) { _mpSel = ja ? _mpSel.filter(x => !(x.k === alvo.k && x.id === alvo.id)) : _mpSel.concat([{ k: alvo.k, id: alvo.id }]); }
+        else if (!ja) _mpSel = [{ k: alvo.k, id: alvo.id }];
+        _mpTab = 'sel';
+        _mpDrag = { mode: 'move', p0: p, orig: _mpSnapshotSel(), undo: false };
+        _mpRenderPainel();
+    } else {
+        if (!ev.shiftKey) _mpSel = [];
+        _mpDrag = { mode: 'band', p0: p, cur: null, add: ev.shiftKey };
+        _mpRenderPainel();
+    }
+    _mpSvg().setPointerCapture(ev.pointerId);
+    _mpRender();
+}
+
+function _mpMove(ev) {
+    if (!_mpView) return;
+    const D = _mpDrag;
+    if (D && D.mode === 'pan') {
+        _mpView = Object.assign({}, D.v, { x: D.v.x - (ev.clientX - D.sx) * D.m, y: D.v.y - (ev.clientY - D.sy) * D.m });
+        _mpRender(); return;
+    }
+    if (D && D.mode === 'click-eq') {
+        if (Math.hypot(ev.clientX - D.sx, ev.clientY - D.sy) > 4) { _mpDrag = { mode: 'pan', sx: D.sx, sy: D.sy, v: Object.assign({}, _mpView), m: _mpPxM() }; }
+        return;
+    }
+    const p = _mpPt(ev);
+    if (!D) {
+        if (_mpEdit && ['parede', 'sala', 'movel', 'equip', 'escala', 'alinhar'].includes(_mpTool)) {
+            const T = _mpTmp || (_mpTmp = {});
+            const de = T.a || (T.pts && T.pts.length ? { x: T.pts[T.pts.length - 1][0], y: T.pts[T.pts.length - 1][1] } : null);
+            T.cursor = (_mpTool === 'movel' || _mpTool === 'equip' || _mpTool === 'alinhar') ? { x: _mpSnapV(p.x), y: _mpSnapV(p.y) } : _mpSnap(p, de, ev);
+            _mpRender();
+        }
+        return;
+    }
+    if (D.mode === 'band') { D.cur = p; _mpRender(); return; }
+    if (!D.undo) { _mpPushUndo(); D.undo = true; }
+    if (D.mode === 'move') {
+        let dx = p.x - D.p0.x, dy = p.y - D.p0.y;
+        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        dx = _mpSnapV(dx); dy = _mpSnapV(dy);
+        _mpAplicarMove(D.orig, dx, dy);
+    } else if (D.mode === 'end') {
+        const o = D.i === '1' ? { x: D.w.x2, y: D.w.y2 } : { x: D.w.x1, y: D.w.y1 };
+        const q = _mpSnap(p, o, ev, D.w.id);
+        D.w['x' + D.i] = q.x; D.w['y' + D.i] = q.y;
+    } else if (D.mode === 'rot') {
+        const it = D.it;
+        const o = it.k === 'movel' ? _mpDraft.moveis.find(x => x.id === it.id) : _mpEqPos((_infraEquip || []).find(x => x.id === it.id));
+        if (!o) return;
+        let ang = Math.atan2(p.y - o.y, p.x - o.x) * 180 / Math.PI + 90;
+        const passo = ev.shiftKey ? 90 : 15;
+        ang = ((Math.round(ang / passo) * passo) % 360 + 360) % 360;
+        if (it.k === 'movel') o.rot = ang; else _mpEqPend[it.id] = Object.assign({}, o, { rot: ang });
+    }
+    _mpMarcarSujo(); _mpRender();
+}
+
+function _mpUp(ev) {
+    const D = _mpDrag; _mpDrag = null;
+    try { _mpSvg().releasePointerCapture(ev.pointerId); } catch (e) { }
+    if (!D) return;
+    if (D.mode === 'click-eq') { _mpAbrirPop(D.id, ev); return; }
+    if (D.mode === 'band' && D.cur) {
+        const x0 = Math.min(D.p0.x, D.cur.x), x1 = Math.max(D.p0.x, D.cur.x), y0 = Math.min(D.p0.y, D.cur.y), y1 = Math.max(D.p0.y, D.cur.y);
+        const den = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+        const a = _mpDraft, novos = [];
+        if (_mpCam.paredes) a.paredes.forEach(w => { if (den(w.x1, w.y1) && den(w.x2, w.y2)) novos.push({ k: 'parede', id: w.id }); });
+        if (_mpCam.moveis) a.moveis.forEach(m => { if (den(m.x, m.y)) novos.push({ k: 'movel', id: m.id }); });
+        if (_mpCam.salas) a.salas.forEach(s => { if (s.pts.every(q => den(q[0], q[1]))) novos.push({ k: 'sala', id: s.id }); });
+        if (_mpCam.equip) _mpEquipDoAndar(a.id).forEach(e => { const q = _mpEqPos(e); if (den(q.x, q.y)) novos.push({ k: 'equip', id: e.id }); });
+        _mpSel = D.add ? _mpSel.concat(novos.filter(n => !_mpSel.some(s => s.k === n.k && s.id === n.id))) : novos;
+        _mpRenderPainel();
+    }
+    if (D.undo) _mpRenderPainel();
+    _mpRender();
+}
+
+function _mpDbl(ev) {
+    if (!_mpEdit) return;
+    if (_mpTool === 'sala' && _mpTmp && _mpTmp.pts && _mpTmp.pts.length >= 3) { _mpFecharSala(); return; }
+    if (_mpTool === 'parede') _mpEncerrarFerramenta();
+}
+
+function _mpFecharSala() {
+    const pts = _mpTmp.pts;
+    // o duplo clique adiciona um ponto repetido: remove duplicados no fim
+    while (pts.length > 3 && Math.hypot(pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]) < 0.01) pts.pop();
+    _mpPushUndo();
+    const id = _mpId('s');
+    _mpDraft.salas.push({ id, nome: 'Sala ' + (_mpDraft.salas.length + 1), setor: '', pts });
+    _mpTmp = null; _mpTool = 'sel'; _mpSel = [{ k: 'sala', id }]; _mpTab = 'sel';
+    _mpMarcarSujo(); _mpRenderTools(); _mpRenderPainel(); _mpRender();
+    setTimeout(() => { const i = document.querySelector('#mp-side input[type=text]'); if (i) { i.focus(); i.select(); } }, 30);
+}
+
+function _mpEncerrarFerramenta() {
+    if (_mpTmp && (_mpTmp.a || (_mpTmp.pts && _mpTmp.pts.length))) { _mpTmp = null; _mpHint(); _mpRender(); return; }
+    if (_mpTool !== 'sel') { _mpSetTool('sel'); return; }
+    if (_mpSel.length) { _mpSel = []; _mpRenderPainel(); _mpRender(); }
+}
+
+function _mpSnapshotSel() {
+    const a = _mpDraft;
+    return _mpSel.map(s => {
+        if (s.k === 'parede') { const w = a.paredes.find(x => x.id === s.id); return { s, w, o: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 } }; }
+        if (s.k === 'sala') { const sl = a.salas.find(x => x.id === s.id); return { s, sl, o: _mpClone(sl.pts) }; }
+        if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); return { s, m, o: { x: m.x, y: m.y } }; }
+        const e = (_infraEquip || []).find(x => x.id === s.id); return { s, o: Object.assign({}, _mpEqPos(e)) };
+    }).filter(x => x.w || x.sl || x.m || (x.s.k === 'equip' && x.o && x.o.andarId));
+}
+function _mpAplicarMove(orig, dx, dy) {
+    orig.forEach(it => {
+        if (it.w) { it.w.x1 = _mpR(it.o.x1 + dx); it.w.y1 = _mpR(it.o.y1 + dy); it.w.x2 = _mpR(it.o.x2 + dx); it.w.y2 = _mpR(it.o.y2 + dy); }
+        else if (it.sl) it.sl.pts = it.o.map(q => [_mpR(q[0] + dx), _mpR(q[1] + dy)]);
+        else if (it.m) { it.m.x = _mpR(it.o.x + dx); it.m.y = _mpR(it.o.y + dy); }
+        else _mpEqPend[it.s.id] = Object.assign({}, it.o, { x: _mpR(it.o.x + dx), y: _mpR(it.o.y + dy) });
+    });
+}
+
+// ── Teclado ──────────────────────────────────────────────────────────────────
+function _mpKey(ev) {
+    if (!_mpVisivel() || !_mpAndar()) return;
+    const tag = (ev.target.tagName || '').toLowerCase();
+    if (['input', 'textarea', 'select'].includes(tag) || document.querySelector('.infra-overlay')) return;
+    if (ev.code === 'Space') { _mpSpace = true; if (_mpEdit) ev.preventDefault(); return; }
+    if (!_mpEdit) return;
+    const k = ev.key.toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); ev.shiftKey ? _mpRefazer() : _mpDesfazer(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); _mpRefazer(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && k === 'd') { ev.preventDefault(); _mpDuplicar(); return; }
+    if (k === 'escape') { _mpEncerrarFerramenta(); return; }
+    if ((k === 'delete' || k === 'backspace') && _mpSel.length) { ev.preventDefault(); _mpExcluirSel(); return; }
+    if (k === 'r' && _mpSel.length) { _mpGirarSel(ev.shiftKey ? -90 : 90); return; }
+    if (k === 'enter' && _mpTool === 'sala' && _mpTmp && _mpTmp.pts && _mpTmp.pts.length >= 3) { _mpFecharSala(); return; }
+}
+
+// ── Ações de edição ──────────────────────────────────────────────────────────
+function _mpSetTool(t) {
+    _mpTool = t; _mpTmp = null;
+    if (t !== 'equip') _mpEqPlace = null;
+    if (t === 'equip') _mpTab = 'equip';
+    else if (['movel', 'alinhar', 'sel'].includes(t)) _mpTab = 'sel';
+    if (t !== 'sel') _mpSel = [];
+    if (t === 'alinhar' && !_mpRefId) { const o = _mpAndares.find(x => x.id !== _mpAndarId); if (o) _mpRefId = o.id; }
+    _mpRenderTools(); _mpRenderPainel(); _mpRender();
+}
+function _mpSetRef(id) { _mpRefId = id || ''; _mpTmp = null; _mpHint(); _mpRender(); }
+
+function _mpSetProp(campo, v) {
+    if (!_mpSel.length) return;
+    _mpPushUndo();
+    const a = _mpDraft;
+    _mpSel.forEach(s => {
+        if (s.k === 'parede') {
+            const w = a.paredes.find(x => x.id === s.id); if (!w) return;
+            if (campo === 'mat' && v) w.mat = v;
+            if (campo === 'esp') { const n = parseFloat(v); if (n > 0) w.esp = _mpR(n, 3); }
+        } else if (s.k === 'sala') {
+            const sl = a.salas.find(x => x.id === s.id); if (!sl) return;
+            if (campo === 'nome') sl.nome = (v || '').trim();
+            if (campo === 'setor') sl.setor = v || '';
+        } else if (s.k === 'movel' && campo === 'rot') {
+            const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = ((parseFloat(v) || 0) % 360 + 360) % 360;
+        } else if (s.k === 'equip' && campo === 'rot') {
+            const e = (_infraEquip || []).find(x => x.id === s.id); const p = e && _mpEqPos(e);
+            if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: ((parseFloat(v) || 0) % 360 + 360) % 360 });
+        }
+    });
+    if (_mpTool === 'parede' && campo === 'mat') { _mpTmp = _mpTmp || {}; _mpTmp.mat = v; }
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+
+function _mpGirarSel(graus) {
+    _mpPushUndo();
+    const a = _mpDraft;
+    _mpSel.forEach(s => {
+        if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = (((m.rot || 0) + graus) % 360 + 360) % 360; }
+        if (s.k === 'equip') { const e = (_infraEquip || []).find(x => x.id === s.id); const p = e && _mpEqPos(e); if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: (((p.rot || 0) + graus) % 360 + 360) % 360 }); }
+    });
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+
+function _mpDuplicar() {
+    const a = _mpDraft; if (!_mpSel.length) return;
+    _mpPushUndo();
+    const novos = [], d = 0.3;
+    _mpSel.forEach(s => {
+        if (s.k === 'parede') { const w = a.paredes.find(x => x.id === s.id); if (w) { const n = Object.assign({}, w, { id: _mpId('p'), x1: w.x1 + d, y1: w.y1 + d, x2: w.x2 + d, y2: w.y2 + d }); a.paredes.push(n); novos.push({ k: 'parede', id: n.id }); } }
+        if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); if (m) { const n = Object.assign({}, m, { id: _mpId('m'), x: m.x + d, y: m.y + d }); a.moveis.push(n); novos.push({ k: 'movel', id: n.id }); } }
+        if (s.k === 'sala') { const sl = a.salas.find(x => x.id === s.id); if (sl) { const n = { id: _mpId('s'), nome: (sl.nome || 'Sala') + ' (cópia)', setor: sl.setor, pts: sl.pts.map(q => [q[0] + d, q[1] + d]) }; a.salas.push(n); novos.push({ k: 'sala', id: n.id }); } }
+    });
+    _mpSel = novos; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+
+function _mpExcluirSel() {
+    if (!_mpSel.length) return;
+    const n = _mpSel.length;
+    const soEquip = _mpSel.every(s => s.k === 'equip');
+    const msg = soEquip ? 'O(s) equipamento(s) sairão do mapa (o cadastro continua no Parque).' : `${n} item(ns) serão removidos do mapa. Use Ctrl+Z para desfazer.`;
+    _infraConfirm(soEquip ? 'Tirar do mapa?' : 'Excluir do mapa?', msg, { ok: soEquip ? 'Tirar' : 'Excluir', danger: true }).then(ok => {
+        if (!ok) return;
+        _mpPushUndo();
+        const a = _mpDraft;
+        const ids = k => new Set(_mpSel.filter(s => s.k === k).map(s => s.id));
+        const P = ids('parede'), S = ids('sala'), M = ids('movel'), E = ids('equip');
+        a.paredes = a.paredes.filter(x => !P.has(x.id));
+        a.salas = a.salas.filter(x => !S.has(x.id));
+        a.moveis = a.moveis.filter(x => !M.has(x.id));
+        E.forEach(id => { _mpEqPend[id] = null; });
+        _mpSel = []; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+    });
+}
+
+function _mpRemoverDoMapa(id) { _mpSel = [{ k: 'equip', id }]; _mpExcluirSel(); }
+
+function _mpColocarEquip(id, p) {
+    const e = (_infraEquip || []).find(x => x.id === id); if (!e) return;
+    _mpPushUndo();
+    _mpEqPend[id] = { andarId: _mpDraft.id, x: _mpR(_mpSnapV(p.x)), y: _mpR(_mpSnapV(p.y)), rot: 0 };
+    _mpEqPlace = null; _mpSel = [{ k: 'equip', id }];
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+
+// Escala: mede um trecho conhecido e reescala o andar inteiro
+function _mpEscalaForm(medido) {
+    const html = `
+    <div class="infra-modal-head"><div class="infra-modal-title">Calibrar escala</div></div>
+    <div class="infra-modal-body">
+      <div class="mp-kv"><span>Medido no mapa</span><b>${_mpR(medido, 2)} m</b></div>
+      <label class="infra-lbl">Medida real (m)</label>
+      <input id="mp-esc-real" class="infra-inp infra-mono" type="number" step="0.01" min="0.1" value="${_mpR(medido, 2)}">
+      <div class="mp-dica">Tudo neste andar (paredes, móveis, salas, equipamentos e a imagem) será reescalado.</div>
+    </div>
+    <div class="infra-modal-foot"><button class="btn-secondary" id="mp-esc-no">Cancelar</button><button class="btn-primary" id="mp-esc-ok">Aplicar</button></div>`;
+    const { ov, close } = _infraOverlay(html, { width: 'min(380px,92vw)', noBackdropClose: true });
+    setTimeout(() => { const i = ov.querySelector('#mp-esc-real'); i.focus(); i.select(); }, 40);
+    ov.querySelector('#mp-esc-no').onclick = close;
+    ov.querySelector('#mp-esc-ok').onclick = () => {
+        const real = parseFloat(ov.querySelector('#mp-esc-real').value);
+        if (!(real > 0)) { showNotification('Informe a medida real.', 'error'); return; }
+        close(); _mpReescalar(real / medido);
+    };
+}
+function _mpEscalarPath(d, f) { return d.replace(/-?\d*\.?\d+(?:e-?\d+)?/gi, n => String(_mpR(parseFloat(n) * f, 3))); }
+function _mpReescalar(f) {
+    if (!(f > 0) || Math.abs(f - 1) < 1e-4) return;
+    _mpPushUndo();
+    const a = _mpDraft;
+    a.paredes.forEach(w => { w.x1 = _mpR(w.x1 * f); w.y1 = _mpR(w.y1 * f); w.x2 = _mpR(w.x2 * f); w.y2 = _mpR(w.y2 * f); });
+    a.salas.forEach(s => { s.pts = s.pts.map(q => [_mpR(q[0] * f), _mpR(q[1] * f)]); });
+    a.moveis.forEach(m => { m.x = _mpR(m.x * f); m.y = _mpR(m.y * f); });
+    Object.keys(a.modelos || {}).forEach(k => {
+        const md = a.modelos[k]; md.d = _mpEscalarPath(md.d, f); md.w = _mpR(md.w * f, 2); md.h = _mpR(md.h * f, 2);
+    });
+    a.largura = _mpR(a.largura * f); a.altura = _mpR(a.altura * f);
+    if (a.pxPorMetro) a.pxPorMetro = _mpR(a.pxPorMetro / f, 3);
+    _mpEquipDoAndar(a.id).forEach(e => { const p = _mpEqPos(e); _mpEqPend[e.id] = Object.assign({}, p, { x: _mpR(p.x * f), y: _mpR(p.y * f) }); });
+    _mpView = { x: _mpView.x * f, y: _mpView.y * f, w: _mpView.w * f, h: _mpView.h * f };
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+    showNotification(`Escala ajustada (×${_mpR(f, 3)}). ✅`, 'success');
+}
+
+// ── Desfazer / refazer ───────────────────────────────────────────────────────
+function _mpEstado() { return JSON.stringify({ d: _mpDraft, e: _mpEqPend }); }
+function _mpPushUndo() { _mpUndo.push(_mpEstado()); if (_mpUndo.length > 80) _mpUndo.shift(); _mpRedo = []; }
+function _mpRestaurar(s) { const o = JSON.parse(s); _mpDraft = o.d; _mpEqPend = o.e; _mpSel = []; _mpTmp = null; }
+function _mpDesfazer() { if (!_mpUndo.length) return; _mpRedo.push(_mpEstado()); _mpRestaurar(_mpUndo.pop()); _mpMarcarSujo(); _mpRenderPainel(); _mpRender(); }
+function _mpRefazer() { if (!_mpRedo.length) return; _mpUndo.push(_mpEstado()); _mpRestaurar(_mpRedo.pop()); _mpMarcarSujo(); _mpRenderPainel(); _mpRender(); }
+function _mpMarcarSujo() { _mpDirty = true; _mpRenderTopo(); }
+
+// ── Modo edição ──────────────────────────────────────────────────────────────
+function _mpEntrarEdicao() {
+    if (!_infraCanManage) return;
+    const a = _mpAndarSalvo(); if (!a) return;
+    _mpDraft = _mpClone(a);
+    ['paredes', 'salas', 'moveis'].forEach(k => { if (!Array.isArray(_mpDraft[k])) _mpDraft[k] = []; });
+    if (!_mpDraft.modelos) _mpDraft.modelos = {};
+    _mpBaseRev = a.rev || 0;
+    _mpEdit = true; _mpEqPend = {}; _mpUndo = []; _mpRedo = []; _mpDirty = false;
+    _mpTool = 'sel'; _mpSel = []; _mpTmp = null; _mpTab = 'sel';
+    _mpAtualizarTudo();
+}
+function _mpSairEdicao() {
+    _mpEdit = false; _mpDraft = null; _mpEqPend = {}; _mpUndo = []; _mpRedo = []; _mpDirty = false;
+    _mpSel = []; _mpTmp = null; _mpEqPlace = null; _mpTab = 'busca';
+    _mpAtualizarTudo();
+}
+function _mpCancelarEdicao() {
+    if (!_mpDirty) { _mpSairEdicao(); return; }
+    _infraConfirm('Descartar alterações?', 'Tudo o que foi feito no mapa desde a última gravação será perdido.', { ok: 'Descartar', danger: true })
+        .then(ok => { if (ok) _mpSairEdicao(); });
+}
+
+function _mpTrocarAndar(id) {
+    if (id === _mpAndarId) return;
+    const troca = () => {
+        _mpViewPorAndar[_mpAndarId] = _mpView;
+        _mpAndarId = id; _mpView = _mpViewPorAndar[id] || null; _mpSel = []; _mpTmp = null; _mpFecharPop();
+        if (_mpEdit) { _mpSairEdicao(); _mpEntrarEdicao(); } else _mpAtualizarTudo();
+    };
+    if (_mpEdit && _mpDirty) {
+        _infraConfirm('Trocar de andar?', 'As alterações deste andar ainda não foram salvas.', { ok: 'Descartar e trocar', danger: true })
+            .then(ok => { if (ok) troca(); });
+    } else troca();
+}
+
+async function _mpSalvar() {
+    if (!_mpEdit || !_mpDirty) return;
+    const ref = db.collection('infra_andares').doc(_mpDraft.id);
+    try {
+        const snap = await ref.get();
+        const cur = snap.exists ? snap.data() : {};
+        if ((cur.rev || 0) !== (_mpBaseRev || 0)) {
+            let quando = '';
+            try { const d = cur.atualizadoEm?.toDate ? cur.atualizadoEm.toDate() : null; if (d) quando = ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { }
+            const ok = await _infraConfirm('Mapa alterado por outra pessoa', `Este andar foi salvo por ${cur.atualizadoPor || 'outro usuário'}${quando} depois que você abriu. Salvar e sobrescrever?`, { ok: 'Sobrescrever', danger: true });
+            if (!ok) return;
+        }
+        const data = _mpGravarAndar(_mpClone(_mpDraft)); delete data.id;
+        // datas originais seguem como Timestamp (o clone viraria um mapa comum)
+        const orig = _mpAndarSalvo();
+        if (orig && orig.criadoEm) data.criadoEm = orig.criadoEm; else delete data.criadoEm;
+        data.rev = (cur.rev || 0) + 1;
+        data.atualizadoEm = firebase.firestore.FieldValue.serverTimestamp();
+        data.atualizadoPor = currentUser?.username || '';
+        const batch = db.batch();
+        batch.set(ref, data);
+        Object.keys(_mpEqPend).forEach(id => {
+            batch.update(db.collection('infra_equipamentos').doc(id), { pos: _mpEqPend[id] || null });
+        });
+        await batch.commit();
+        _mpBaseRev = data.rev;
+        showNotification('Mapa salvo! ✅', 'success');
+        _mpSairEdicao();
+    } catch (err) {
+        console.error('[mapa salvar]', err);
+        showNotification('Erro ao salvar o mapa. Verifique as regras do Firestore.', 'error');
+    }
+}
+
+// ── Andares ──────────────────────────────────────────────────────────────────
+async function _mpCarregarPlanta(key) {
+    if (_mpPlantaCache[key]) return _mpPlantaCache[key];
+    const r = await fetch('img/plantas/' + key + '.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('planta ' + key + ' ' + r.status);
+    const j = await r.json(); _mpPlantaCache[key] = j; return j;
+}
+function _mpDadosDaPlanta(key, j) {
+    return {
+        planta: key, imagem: 'img/plantas/' + key + '.png',
+        largura: j.largura, altura: j.altura, pxPorMetro: j.pxPorMetro,
+        paredes: _mpClone(j.paredes || []), moveis: _mpClone(j.moveis || []), modelos: _mpClone(j.modelos || {}),
+    };
+}
+async function _mpCriarAndar(nome, plantaKey, importar, ordem) {
+    let base = { planta: '', imagem: '', largura: 30, altura: 20, pxPorMetro: 0, paredes: [], moveis: [], modelos: {} };
+    if (plantaKey) {
+        const j = await _mpCarregarPlanta(plantaKey);
+        base = _mpDadosDaPlanta(plantaKey, j);
+        if (!importar) { base.paredes = []; base.moveis = []; base.modelos = {}; }
+    }
+    const doc = Object.assign(base, {
+        nome, ordem, salas: [], offset: { x: 0, y: 0 }, rev: 1,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: currentUser?.username || '',
+        atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: currentUser?.username || '',
+    });
+    const r = await db.collection('infra_andares').add(doc);
+    return r.id;
+}
+async function _mpCriarAndaresPadrao() {
+    if (!_infraCanManage) return;
+    try {
+        let ordem = 1, primeiro = null;
+        for (const p of INFRA_PLANTAS) { const id = await _mpCriarAndar(p.nome, p.key, true, ordem++); if (!primeiro) primeiro = id; }
+        _mpAndarId = primeiro; _mpView = null;
+        showNotification('Andares criados a partir das plantas! ✅', 'success');
+    } catch (err) { console.error('[criar andares]', err); showNotification('Erro ao criar os andares. Verifique as regras do Firestore.', 'error'); }
+}
+
+function _mpNovoAndarForm() {
+    if (_mpDirty) { showNotification('Salve ou cancele as alterações antes de criar um andar.', 'warn'); return; }
+    const html = `
+    <div class="infra-modal-head"><div class="infra-modal-title">Novo andar</div><button class="infra-x" id="mp-na-x">×</button></div>
+    <div class="infra-modal-body">
+      <label class="infra-lbl">Nome</label>
+      <input id="mp-na-nome" class="infra-inp" type="text" maxlength="40" placeholder="Ex.: 3º Pavimento">
+      <label class="infra-lbl">Planta</label>
+      <select id="mp-na-planta" class="infra-inp"><option value="">Sem planta (desenhar do zero)</option>${INFRA_PLANTAS.map(p => `<option value="${p.key}">${p.nome}</option>`).join('')}</select>
+      <label class="mp-chk" style="margin-top:0.7rem;"><input id="mp-na-imp" type="checkbox" checked> Importar paredes e móveis da planta</label>
+    </div>
+    <div class="infra-modal-foot"><button class="btn-secondary" id="mp-na-no">Cancelar</button><button class="btn-primary" id="mp-na-ok">Criar</button></div>`;
+    const { ov, close } = _infraOverlay(html, { width: 'min(400px,92vw)', noBackdropClose: true });
+    ov.querySelector('#mp-na-x').onclick = close; ov.querySelector('#mp-na-no').onclick = close;
+    setTimeout(() => ov.querySelector('#mp-na-nome').focus(), 40);
+    ov.querySelector('#mp-na-ok').onclick = async () => {
+        const nome = ov.querySelector('#mp-na-nome').value.trim();
+        if (!nome) { showNotification('Informe o nome do andar.', 'error'); return; }
+        const pk = ov.querySelector('#mp-na-planta').value; const imp = ov.querySelector('#mp-na-imp').checked;
+        try {
+            const ordem = _mpAndares.length ? Math.max(..._mpAndares.map(a => a.ordem || 0)) + 1 : 1;
+            const id = await _mpCriarAndar(nome, pk, imp, ordem);
+            close(); _mpSairEdicao(); _mpAndarId = id; _mpView = null;
+            showNotification('Andar criado! ✅', 'success');
+        } catch (err) { console.error('[novo andar]', err); showNotification('Erro ao criar o andar.', 'error'); }
+    };
+}
+
+function _mpAndarForm() {
+    const a = _mpDraft; if (!a) return;
+    const idx = _mpAndares.findIndex(x => x.id === a.id);
+    const html = `
+    <div class="infra-modal-head"><div class="infra-modal-title">Configurar andar</div><button class="infra-x" id="mp-af-x">×</button></div>
+    <div class="infra-modal-body">
+      <label class="infra-lbl">Nome</label>
+      <input id="mp-af-nome" class="infra-inp" type="text" maxlength="40" value="${_infraEsc(a.nome || '')}">
+      <label class="infra-lbl">Ordem</label>
+      <div class="mp-acts" style="margin-top:0;">
+        <button type="button" class="btn-secondary" id="mp-af-up" ${idx <= 0 ? 'disabled' : ''}>↑ Subir</button>
+        <button type="button" class="btn-secondary" id="mp-af-down" ${idx >= _mpAndares.length - 1 ? 'disabled' : ''}>↓ Descer</button>
+      </div>
+      ${a.planta ? `<label class="infra-lbl">Planta</label>
+      <button type="button" class="btn-secondary" id="mp-af-reimp" style="width:100%;">Reimportar paredes e móveis da planta</button>` : ''}
+      <label class="infra-lbl">Zona de perigo</label>
+      <button type="button" class="btn-danger" id="mp-af-del" style="width:100%;">Excluir andar</button>
+    </div>
+    <div class="infra-modal-foot"><button class="btn-secondary" id="mp-af-no">Fechar</button><button class="btn-primary" id="mp-af-ok">Aplicar nome</button></div>`;
+    const { ov, close } = _infraOverlay(html, { width: 'min(400px,92vw)', noBackdropClose: true });
+    ov.querySelector('#mp-af-x').onclick = close; ov.querySelector('#mp-af-no').onclick = close;
+    ov.querySelector('#mp-af-ok').onclick = () => {
+        const n = ov.querySelector('#mp-af-nome').value.trim();
+        if (!n) { showNotification('Informe o nome.', 'error'); return; }
+        if (n !== a.nome) { _mpPushUndo(); a.nome = n; _mpMarcarSujo(); _mpAtualizarTudo(); }
+        close();
+    };
+    const mover = async dir => {
+        const j = idx + dir; if (j < 0 || j >= _mpAndares.length) return;
+        const outro = _mpAndares[j];
+        try {
+            const b = db.batch();
+            b.update(db.collection('infra_andares').doc(a.id), { ordem: outro.ordem || j + 1 });
+            b.update(db.collection('infra_andares').doc(outro.id), { ordem: _mpAndares[idx].ordem || idx + 1 });
+            await b.commit(); close();
+        } catch (err) { console.error('[ordem andar]', err); showNotification('Erro ao reordenar.', 'error'); }
+    };
+    ov.querySelector('#mp-af-up').onclick = () => mover(-1);
+    ov.querySelector('#mp-af-down').onclick = () => mover(1);
+    const reimp = ov.querySelector('#mp-af-reimp');
+    if (reimp) reimp.onclick = () => {
+        _infraConfirm('Reimportar da planta?', 'Paredes e móveis deste andar serão substituídos pelos da planta. Salas e equipamentos continuam. Dá para desfazer antes de salvar.', { ok: 'Reimportar', danger: true })
+            .then(async ok => {
+                if (!ok) return;
+                try {
+                    const j = await _mpCarregarPlanta(a.planta); const d = _mpDadosDaPlanta(a.planta, j);
+                    _mpPushUndo();
+                    Object.assign(a, { paredes: d.paredes, moveis: d.moveis, modelos: d.modelos, largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem });
+                    _mpSel = []; _mpMarcarSujo(); close(); _mpAtualizarTudo();
+                } catch (err) { console.error('[reimportar]', err); showNotification('Erro ao ler a planta.', 'error'); }
+            });
+    };
+    ov.querySelector('#mp-af-del').onclick = () => {
+        const n = _mpEquipDoAndar(a.id).length;
+        _infraConfirm('Excluir andar?', `"${a.nome}" será excluído permanentemente.${n ? ` ${n} equipamento(s) voltam para "Fora do mapa".` : ''}`, { ok: 'Excluir', danger: true })
+            .then(async ok => {
+                if (!ok) return;
+                try {
+                    const b = db.batch();
+                    b.delete(db.collection('infra_andares').doc(a.id));
+                    (_infraEquip || []).filter(e => e.pos && e.pos.andarId === a.id).forEach(e => b.update(db.collection('infra_equipamentos').doc(e.id), { pos: null }));
+                    await b.commit();
+                    close(); _mpSairEdicao(); _mpAndarId = null; _mpView = null;
+                    showNotification('Andar excluído.', 'success');
+                } catch (err) { console.error('[excluir andar]', err); showNotification('Erro ao excluir o andar.', 'error'); }
+            });
+    };
+}
+
+// ── Cartão do equipamento (modo visualização) ────────────────────────────────
+function _mpAbrirPop(id, ev) {
+    const e = (_infraEquip || []).find(x => x.id === id); if (!e) return;
+    const pop = document.getElementById('mp-pop'); const cv = document.getElementById('mp-canvas'); if (!pop || !cv) return;
+    const c = _infraCat(e.categoria); const st = _infraStatus(e.status);
+    const linhas = [
+        e.ip ? `<div class="mp-kv"><span>IP</span><b class="infra-mono">${_infraEsc(e.ip)}</b></div>` : '',
+        e.hostname ? `<div class="mp-kv"><span>Hostname</span><b>${_infraEsc(e.hostname)}</b></div>` : '',
+        e.responsavel ? `<div class="mp-kv"><span>Usuário</span><b>${_infraEsc(e.responsavel)}</b></div>` : '',
+        e.setor ? `<div class="mp-kv"><span>Setor</span><b>${_infraEsc(e.setor)}</b></div>` : '',
+        e.categoria === 'roteador' && e.ssid ? `<div class="mp-kv"><span>SSID</span><b>${_infraEsc(e.ssid)}</b></div>` : '',
+    ].join('');
+    pop.innerHTML = `<div class="mp-pop-head" style="--cat:${c.cor};"><span class="mp-eq-ico">${_infraIco(c.icone, 15)}</span><div><b>${_infraEsc(e.identificacao)}</b><small>${_infraEsc([e.marca, e.modelo].filter(Boolean).join(' ') || c.label)}</small></div><button class="infra-x" onclick="_mpFecharPop()">×</button></div>
+      ${linhas}<div class="mp-pop-foot"><span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>${_infraCanManage ? `<button class="btn-secondary" onclick="_mpFecharPop();openInfraEquipForm('${e.id}')">Editar</button>` : ''}</div>`;
+    pop.style.display = 'block';
+    const r = cv.getBoundingClientRect();
+    let x = ev ? ev.clientX - r.left + 14 : r.width / 2, y = ev ? ev.clientY - r.top + 14 : r.height / 2;
+    x = Math.min(x, r.width - pop.offsetWidth - 10); y = Math.min(y, r.height - pop.offsetHeight - 10);
+    pop.style.left = Math.max(10, x) + 'px'; pop.style.top = Math.max(10, y) + 'px';
+}
+function _mpFecharPop() { const p = document.getElementById('mp-pop'); if (p) p.style.display = 'none'; }

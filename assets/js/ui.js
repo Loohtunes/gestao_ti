@@ -928,12 +928,12 @@ const VERSAO_INICIAL = '1.1.0';
 const ARQUIVOS_BUILD = [
   // JS (sync.js fica de fora: não é usado por nenhuma página)
   'app-shell', 'auth', 'comercial', 'comunicados', 'configuracoes', 'dashboard', 'detail',
-  'firebase', 'forms', 'history', 'infraestrutura', 'init', 'inventario', 'materials',
+  'firebase', 'forms', 'history', 'infra_mapa', 'infraestrutura', 'init', 'inventario', 'materials',
   'materials_new', 'menu', 'roadmap', 'rotinas', 'state', 'tickets', 'ui', 'widgets',
 ].map(n => 'assets/js/' + n + '.js').concat([
   // CSS
   'auth', 'base', 'comercial', 'comments', 'comunicados', 'configuracoes', 'detail', 'history',
-  'infraestrutura', 'inventario', 'layout', 'materials_page', 'materials', 'menu', 'modals',
+  'infra_mapa', 'infraestrutura', 'inventario', 'layout', 'materials_page', 'materials', 'menu', 'modals',
   'nav', 'responsive', 'roadmap', 'rotinas', 'tickets', 'users', 'widgets',
 ].map(n => 'assets/css/' + n + '.css')).concat([
   // Páginas
