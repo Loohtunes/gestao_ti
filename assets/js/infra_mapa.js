@@ -19,13 +19,13 @@ const INFRA_MATERIAIS = [
     { key: 'metal', label: 'Metal' },
 ];
 const INFRA_MOVEIS_LIB = [
-    { key: 'lib:mesa', label: 'Mesa reta', d: 'M-0.6 -0.3H0.6V0.3H-0.6Z' },
-    { key: 'lib:mesa-l', label: 'Mesa em L', d: 'M-0.75 -0.75H0.75V-0.15H-0.15V0.75H-0.75Z' },
-    { key: 'lib:reuniao', label: 'Mesa de reunião', d: 'M-1.2 -0.5H1.2V0.5H-1.2Z' },
-    { key: 'lib:redonda', label: 'Mesa redonda', d: 'M0 -0.6A0.6 0.6 0 1 1 0 0.6A0.6 0.6 0 1 1 0 -0.6Z' },
-    { key: 'lib:cadeira', label: 'Cadeira', d: 'M-0.22 -0.18H0.22V0.24H-0.22Z M-0.24 -0.26H0.24' },
-    { key: 'lib:armario', label: 'Armário', d: 'M-0.45 -0.25H0.45V0.25H-0.45Z M0 -0.25V0.25' },
-    { key: 'lib:rack', label: 'Rack', d: 'M-0.3 -0.4H0.3V0.4H-0.3Z M-0.3 -0.4L0.3 0.4' },
+    { key: 'lib:mesa', label: 'Mesa reta', w: 1.2, h: 0.6, d: 'M-0.6 -0.3L0.6 -0.3L0.6 0.3L-0.6 0.3Z' },
+    { key: 'lib:mesa-l', label: 'Mesa em L', w: 1.5, h: 1.5, d: 'M-0.75 -0.75L0.75 -0.75L0.75 -0.15L-0.15 -0.15L-0.15 0.75L-0.75 0.75Z' },
+    { key: 'lib:reuniao', label: 'Mesa de reuni\u00e3o', w: 2.4, h: 1, d: 'M-1.2 -0.5L1.2 -0.5L1.2 0.5L-1.2 0.5Z' },
+    { key: 'lib:redonda', label: 'Mesa redonda', w: 1.2, h: 1.2, d: 'M0 -0.6C0.3314 -0.6 0.6 -0.3314 0.6 0C0.6 0.3314 0.3314 0.6 0 0.6C-0.3314 0.6 -0.6 0.3314 -0.6 0C-0.6 -0.3314 -0.3314 -0.6 0 -0.6Z' },
+    { key: 'lib:cadeira', label: 'Cadeira', w: 0.5, h: 0.5, d: 'M-0.22 -0.18L0.22 -0.18L0.22 0.24L-0.22 0.24Z M-0.24 -0.26L0.24 -0.26' },
+    { key: 'lib:armario', label: 'Arm\u00e1rio', w: 0.9, h: 0.5, d: 'M-0.45 -0.25L0.45 -0.25L0.45 0.25L-0.45 0.25Z M0 -0.25L0 0.25' },
+    { key: 'lib:rack', label: 'Rack', w: 0.6, h: 0.8, d: 'M-0.3 -0.4L0.3 -0.4L0.3 0.4L-0.3 0.4Z M-0.3 -0.4L0.3 0.4' },
 ];
 const MP_TOOLS = [
     { key: 'sel', label: 'Selecionar', ico: '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>' },
@@ -86,6 +86,12 @@ function _mpModelo(a, m) {
     return (a.modelos || {})[m] || null;
 }
 function _mpEqPos(e) { return Object.prototype.hasOwnProperty.call(_mpEqPend, e.id) ? _mpEqPend[e.id] : (e.pos || null); }
+function _mpImg(a) {
+    const j = a.planta ? _mpPlantaCache[a.planta] : null;
+    const k = a.escalaImg || 1;
+    if (j) return { href: a.imagem + '?v=' + (j.versao || 1), w: j.largura * k, h: j.altura * k };
+    return { href: a.imagem, w: a.largura, h: a.altura };
+}
 function _mpEquipDoAndar(id) { return (_infraEquip || []).filter(e => { const p = _mpEqPos(e); return p && p.andarId === id; }); }
 function _mpSvg() { return document.getElementById('mp-svg'); }
 function _mpPxM() {   // metros por pixel de tela
@@ -156,6 +162,8 @@ function infraMapaAbrir() {
             if (!_mpAndares.find(a => a.id === _mpAndarId)) _mpAndarId = _mpAndares[0]?.id || null;
             _mpCarregado = true;
             _mpAtualizarTudo();
+            const faltam = [...new Set(_mpAndares.map(a => a.planta).filter(k => k && !_mpPlantaCache[k]))];
+            if (faltam.length) Promise.all(faltam.map(k => _mpCarregarPlanta(k).catch(() => null))).then(() => { _mpView = null; _mpAtualizarTudo(); });
             if (_mpFocoPend) { const id = _mpFocoPend; _mpFocoPend = null; infraMapaFocar(id); }
         }, err => { console.error('[infra_andares]', err); showNotification('Erro ao carregar o mapa. Verifique as regras do Firestore.', 'error'); });
         window.addEventListener('resize', () => { if (_mpVisivel()) _mpRender(); });
@@ -388,10 +396,13 @@ function _mpPainelSel() {
           <div class="mp-dica">As paredes do andar de referência aparecem tracejadas. Clique num ponto deste andar e depois no mesmo ponto do tracejado.</div>
           <div class="mp-kv"><span>Deslocamento</span><b>${_mpR((a.offset || {}).x || 0, 2)} ; ${_mpR((a.offset || {}).y || 0, 2)} m</b></div>`;
     }
-    if (!_mpSel.length) return `<div class="mp-vazio">Nada selecionado.</div><div class="mp-dica">Atalhos: Delete exclui · Ctrl+D duplica · R gira 90° · Ctrl+Z desfaz · Espaço + arrastar move a vista</div>`;
+    if (!_mpSel.length) return `<div class="mp-vazio">Nada selecionado.</div><div class="mp-dica">Atalhos: Delete exclui \u00b7 Ctrl+D duplica \u00b7 Ctrl+G agrupa \u00b7 R gira 90\u00b0 · Ctrl+Z desfaz · Espaço + arrastar move a vista</div>`;
     if (_mpSel.length > 1) {
+        const nMov = _mpSel.filter(x => x.k === 'movel').length;
+        const temGrupo = _mpSel.some(x => x.k === 'movel' && _mpEhGrupo(a, x.id));
         return `<div class="mp-sec">${_mpSel.length} itens selecionados</div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>` +
+            (nMov >= 2 || temGrupo ? `<div class="mp-acts">${nMov >= 2 ? `<button type="button" class="btn-secondary" onclick="_mpAgrupar()" title="Ctrl+G">Agrupar m\u00f3veis</button>` : ''}${temGrupo ? `<button type="button" class="btn-secondary" onclick="_mpDesagrupar()" title="Ctrl+Shift+G">Desagrupar</button>` : ''}</div>` : '') +
             (_mpSel.every(s => s.k === 'parede') ? `<label class="infra-lbl">Material</label><select class="infra-inp" onchange="_mpSetProp('mat', this.value)"><option value="">—</option>${INFRA_MATERIAIS.map(m => `<option value="${m.key}">${m.label}</option>`).join('')}</select>` : '');
     }
     const s = _mpSel[0];
@@ -420,10 +431,13 @@ function _mpPainelSel() {
     if (s.k === 'movel') {
         const m = a.moveis.find(x => x.id === s.id); if (!m) return '';
         const lib = m.m.startsWith('lib:') ? INFRA_MOVEIS_LIB.find(x => x.key === m.m) : null;
-        return `<div class="mp-sec">${lib ? lib.label : 'Móvel da planta'}</div>
-          <label class="infra-lbl">Rotação (°)</label>
+        const grupo = _mpEhGrupo(a, m.id);
+        return `<div class="mp-sec">${lib ? lib.label : (grupo ? 'Grupo de m\u00f3veis' : 'M\u00f3vel da planta')}</div>
+          <label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label>
           <input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)">
-          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>`;
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>
+          ${grupo ? `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDesagrupar()" title="Ctrl+Shift+G">Desagrupar</button></div>` : ''}
+          <div class="mp-dica">Para juntar pe\u00e7as soltas: selecione todas (arraste uma caixa) e use Agrupar (Ctrl+G).</div>`;
     }
     if (s.k === 'equip') {
         const e = (_infraEquip || []).find(x => x.id === s.id); if (!e) return '';
@@ -454,7 +468,7 @@ function _mpRender() {
     const sel = (k, id) => _mpSel.some(x => x.k === k && x.id === id);
     let h = '';
 
-    if (_mpCam.planta && a.imagem) h += `<image href="${_infraEsc(a.imagem)}" x="0" y="0" width="${a.largura}" height="${a.altura}" preserveAspectRatio="none" class="mp-img"/>`;
+    if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img"/>`; }
 
     // Andar de referência (fantasma) — só na ferramenta Alinhar
     if (_mpEdit && _mpTool === 'alinhar' && _mpRefId) {
@@ -554,7 +568,8 @@ function _mpRender() {
 function _mpFit(render) {
     const a = _mpAndar(); if (!a) return;
     const svg = _mpSvg(); const r = svg.getBoundingClientRect();
-    let W = a.largura || 30, H = a.altura || 20;
+    const im = _mpImg(a);
+    let W = im.w || 30, H = im.h || 20;
     const pad = 0.04;
     let x = -W * pad, y = -H * pad; W *= 1 + 2 * pad; H *= 1 + 2 * pad;
     if (r.width && r.height) {
@@ -787,6 +802,7 @@ function _mpKey(ev) {
     if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); ev.shiftKey ? _mpRefazer() : _mpDesfazer(); return; }
     if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); _mpRefazer(); return; }
     if ((ev.ctrlKey || ev.metaKey) && k === 'd') { ev.preventDefault(); _mpDuplicar(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && k === 'g') { ev.preventDefault(); ev.shiftKey ? _mpDesagrupar() : _mpAgrupar(); return; }
     if (k === 'escape') { _mpEncerrarFerramenta(); return; }
     if ((k === 'delete' || k === 'backspace') && _mpSel.length) { ev.preventDefault(); _mpExcluirSel(); return; }
     if (k === 'r' && _mpSel.length) { _mpGirarSel(ev.shiftKey ? -90 : 90); return; }
@@ -851,6 +867,85 @@ function _mpDuplicar() {
     _mpSel = novos; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
 }
 
+// ── Agrupar / desagrupar ─────────────────────────────────────────────────────
+// Os desenhos usam só M/L/C/Z absolutos: dá para girar e deslocar número a número.
+function _mpPathTransform(d, rot, dx, dy) {
+    const r = (rot || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+    const tk = d.match(/[MLCZ]|-?\d*\.?\d+(?:e-?\d+)?/gi) || [];
+    const out = []; let par = null;
+    tk.forEach(t => {
+        if (/^[MLCZ]$/i.test(t)) { out.push(t.toUpperCase()); par = null; return; }
+        const v = parseFloat(t);
+        if (par === null) { par = v; return; }
+        const x = par, y = v; par = null;
+        out.push(_mpR(x * c - y * sn + dx) + ' ' + _mpR(x * sn + y * c + dy));
+    });
+    return out.join(' ').replace(/ ?([MLCZ]) ?/g, '$1');
+}
+function _mpPathBBox(d) {
+    const n = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) || []).map(parseFloat);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i + 1 < n.length; i += 2) { x0 = Math.min(x0, n[i]); x1 = Math.max(x1, n[i]); y0 = Math.min(y0, n[i + 1]); y1 = Math.max(y1, n[i + 1]); }
+    return { x0, y0, x1, y1 };
+}
+function _mpEhGrupo(a, movelId) {
+    const m = (a.moveis || []).find(x => x.id === movelId);
+    const md = m && !m.m.startsWith('lib:') ? (a.modelos || {})[m.m] : null;
+    return !!(md && Array.isArray(md.partes) && md.partes.length);
+}
+function _mpAgrupar() {
+    const a = _mpDraft; if (!a) return;
+    const ms = _mpSel.filter(s => s.k === 'movel').map(s => a.moveis.find(x => x.id === s.id)).filter(Boolean);
+    if (ms.length < 2) { showNotification('Selecione ao menos 2 móveis para agrupar.', 'warn'); return; }
+    _mpPushUndo();
+    const pecas = ms.map(m => ({ m, d: _mpPathTransform(_mpModelo(a, m.m).d, m.rot || 0, m.x, m.y) }));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pecas.forEach(p => { const b = _mpPathBBox(p.d); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
+    const cx = _mpR((x0 + x1) / 2), cy = _mpR((y0 + y1) / 2);
+    const gid = _mpId('g');
+    a.modelos = a.modelos || {};
+    a.modelos[gid] = {
+        d: pecas.map(p => _mpPathTransform(p.d, 0, -cx, -cy)).join(' '),
+        w: _mpR(x1 - x0, 2), h: _mpR(y1 - y0, 2),
+        partes: ms.map(m => ({ m: m.m, x: _mpR(m.x - cx), y: _mpR(m.y - cy), rot: m.rot || 0 })),
+    };
+    const ids = new Set(ms.map(m => m.id));
+    a.moveis = a.moveis.filter(m => !ids.has(m.id));
+    const novo = { id: _mpId('m'), m: gid, x: cx, y: cy, rot: 0 };
+    a.moveis.push(novo);
+    _mpSel = _mpSel.filter(s => s.k !== 'movel').concat([{ k: 'movel', id: novo.id }]);
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+    showNotification(`${ms.length} peças agrupadas. ✅`, 'success');
+}
+function _mpDesagrupar() {
+    const a = _mpDraft; if (!a) return;
+    const grupos = _mpSel.filter(s => s.k === 'movel' && _mpEhGrupo(a, s.id)).map(s => a.moveis.find(x => x.id === s.id));
+    if (!grupos.length) { showNotification('Selecione um grupo de móveis.', 'warn'); return; }
+    _mpPushUndo();
+    const novos = [];
+    grupos.forEach(g => {
+        const md = a.modelos[g.m]; const r = (g.rot || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+        md.partes.forEach(p => {
+            const n = { id: _mpId('m'), m: p.m, x: _mpR(g.x + p.x * c - p.y * sn), y: _mpR(g.y + p.x * sn + p.y * c), rot: (((p.rot || 0) + (g.rot || 0)) % 360 + 360) % 360 };
+            a.moveis.push(n); novos.push({ k: 'movel', id: n.id });
+        });
+    });
+    const ids = new Set(grupos.map(g => g.id));
+    a.moveis = a.moveis.filter(m => !ids.has(m.id));
+    _mpSel = novos; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+// Remove desenhos que nenhum móvel (nem grupo) usa mais
+function _mpPodarModelos(a) {
+    const usados = new Set(), fila = (a.moveis || []).map(m => m.m);
+    while (fila.length) {
+        const k = fila.pop(); if (!k || k.startsWith('lib:') || usados.has(k)) continue;
+        usados.add(k); const md = (a.modelos || {})[k];
+        if (md && Array.isArray(md.partes)) md.partes.forEach(p => fila.push(p.m));
+    }
+    const out = {}; usados.forEach(k => { if (a.modelos[k]) out[k] = a.modelos[k]; });
+    a.modelos = out; return a;
+}
+
 function _mpExcluirSel() {
     if (!_mpSel.length) return;
     const n = _mpSel.length;
@@ -911,7 +1006,7 @@ function _mpReescalar(f) {
     Object.keys(a.modelos || {}).forEach(k => {
         const md = a.modelos[k]; md.d = _mpEscalarPath(md.d, f); md.w = _mpR(md.w * f, 2); md.h = _mpR(md.h * f, 2);
     });
-    a.largura = _mpR(a.largura * f); a.altura = _mpR(a.altura * f);
+    a.largura = _mpR(a.largura * f); a.altura = _mpR(a.altura * f); a.escalaImg = _mpR((a.escalaImg || 1) * f, 5);
     if (a.pxPorMetro) a.pxPorMetro = _mpR(a.pxPorMetro / f, 3);
     _mpEquipDoAndar(a.id).forEach(e => { const p = _mpEqPos(e); _mpEqPend[e.id] = Object.assign({}, p, { x: _mpR(p.x * f), y: _mpR(p.y * f) }); });
     _mpView = { x: _mpView.x * f, y: _mpView.y * f, w: _mpView.w * f, h: _mpView.h * f };
@@ -975,7 +1070,7 @@ async function _mpSalvar() {
             const ok = await _infraConfirm('Mapa alterado por outra pessoa', `Este andar foi salvo por ${cur.atualizadoPor || 'outro usuário'}${quando} depois que você abriu. Salvar e sobrescrever?`, { ok: 'Sobrescrever', danger: true });
             if (!ok) return;
         }
-        const data = _mpGravarAndar(_mpClone(_mpDraft)); delete data.id;
+        const data = _mpPodarModelos(_mpGravarAndar(_mpClone(_mpDraft))); delete data.id;
         // datas originais seguem como Timestamp (o clone viraria um mapa comum)
         const orig = _mpAndarSalvo();
         if (orig && orig.criadoEm) data.criadoEm = orig.criadoEm; else delete data.criadoEm;
@@ -1078,7 +1173,7 @@ function _mpAndarForm() {
         <button type="button" class="btn-secondary" id="mp-af-down" ${idx >= _mpAndares.length - 1 ? 'disabled' : ''}>↓ Descer</button>
       </div>
       ${a.planta ? `<label class="infra-lbl">Planta</label>
-      <button type="button" class="btn-secondary" id="mp-af-reimp" style="width:100%;">Reimportar paredes e móveis da planta</button>` : ''}
+      <button type="button" class="btn-secondary" id="mp-af-reimp" style="width:100%;">Reimportar m\u00f3veis da planta</button>` : ''}
       <label class="infra-lbl">Zona de perigo</label>
       <button type="button" class="btn-danger" id="mp-af-del" style="width:100%;">Excluir andar</button>
     </div>
@@ -1105,13 +1200,15 @@ function _mpAndarForm() {
     ov.querySelector('#mp-af-down').onclick = () => mover(1);
     const reimp = ov.querySelector('#mp-af-reimp');
     if (reimp) reimp.onclick = () => {
-        _infraConfirm('Reimportar da planta?', 'Paredes e móveis deste andar serão substituídos pelos da planta. Salas e equipamentos continuam. Dá para desfazer antes de salvar.', { ok: 'Reimportar', danger: true })
+        _infraConfirm('Reimportar m\u00f3veis?', 'Os m\u00f3veis deste andar voltam a ser os da planta e as paredes importadas antes saem. Paredes desenhadas \u00e0 m\u00e3o, salas e equipamentos continuam. D\u00e1 para desfazer antes de salvar.', { ok: 'Reimportar', danger: true })
             .then(async ok => {
                 if (!ok) return;
                 try {
                     const j = await _mpCarregarPlanta(a.planta); const d = _mpDadosDaPlanta(a.planta, j);
                     _mpPushUndo();
-                    Object.assign(a, { paredes: d.paredes, moveis: d.moveis, modelos: d.modelos, largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem });
+                    // paredes da importação antiga têm id "p<número>"; as desenhadas à mão, não
+                    const manuais = (a.paredes || []).filter(w => !/^p\d+$/.test(w.id));
+                    Object.assign(a, { paredes: manuais, moveis: d.moveis, modelos: d.modelos, largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem, escalaImg: 1 });
                     _mpSel = []; _mpMarcarSujo(); close(); _mpAtualizarTudo();
                 } catch (err) { console.error('[reimportar]', err); showNotification('Erro ao ler a planta.', 'error'); }
             });

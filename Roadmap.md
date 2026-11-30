@@ -46,18 +46,18 @@
 
 ### Infraestrutura — Mapa interativo
 > Plantas do 1º e 2º pavimento com editor
-- Base: PDFs vetoriais do DWG, escala calibrada pelas cotas
-- [x] Imagens das plantas e paredes extraídas do PDF
+- Base: PDFs vetoriais do DWG, sem cotas e etiquetas
+- [x] Plantas limpas (sem cotas e etiquetas) e móveis inteiros
 - [x] Visualização por andar com zoom e camadas
 - [x] Editor de paredes, salas, móveis e equipamentos
 - [x] Alinhamento entre andares
 - [ ] Regras do Firestore (`infra_andares`) em dev e prod
 - [ ] Validação no ambiente de teste
-- [ ] Revisão das paredes e materiais
+- [x] Agrupar e desagrupar móveis
 
 ### Infraestrutura — Vista Técnica
 > Mapa de calor dos roteadores e áreas críticas
-- [ ] Cálculo de sinal multi-parede por banda
+- [ ] Cálculo de sinal com as paredes lidas da planta
 - [ ] Vistas individual, por modelo e em conjunto
 - [ ] Simulação de posição com antes × depois
 - [ ] Medições reais e calibração
