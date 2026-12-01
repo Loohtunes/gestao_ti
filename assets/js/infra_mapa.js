@@ -661,6 +661,14 @@ function _mpDown(ev) {
         if (T.pts.length >= 3 && Math.hypot(q.x - T.pts[0][0], q.y - T.pts[0][1]) < 10 * _mpPxM()) { _mpFecharSala(); return; }
         T.pts.push([q.x, q.y]); _mpRender(); return;
     }
+    if (_mpTool === 'movel' || _mpTool === 'equip') {
+        const ja = _mpAlvo(ev);
+        // equipamento já no mapa: sempre move. Móvel: só move se não há nada escolhido para colocar
+        // (equipamentos costumam ir em cima de mesas; a biblioteca de móveis coloca peça nova).
+        if (ja && (ja.k === 'equip' || (ja.k === 'movel' && _mpTool === 'equip' && !_mpEqPlace))) {
+            _mpTool = 'sel'; _mpTmp = null; _mpEqPlace = null; _mpRenderTools();   // segue para "Selecionar" abaixo
+        }
+    }
     if (_mpTool === 'movel') {
         const q = { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
         _mpPushUndo();
@@ -1016,7 +1024,17 @@ function _mpColocarEquip(id, p) {
     _mpPushUndo();
     _mpEqPend[id] = { andarId: _mpDraft.id, x: _mpR(_mpSnapV(p.x)), y: _mpR(_mpSnapV(p.y)), rot: 0 };
     _mpEqPlace = null; _mpSel = [{ k: 'equip', id }];
-    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+    _mpTool = 'sel'; _mpTmp = null;   // a lista continua aberta para o próximo
+    _mpMarcarSujo(); _mpRenderTools(); _mpRenderPainel(); _mpRender();
+}
+
+// "Mover" no cartão do equipamento: entra na edição com ele selecionado
+function _mpMoverEquip(id) {
+    _mpFecharPop();
+    if (!_infraCanManage) return;
+    if (!_mpEdit) _mpEntrarEdicao();
+    _mpTool = 'sel'; _mpTab = 'sel'; _mpTmp = null; _mpSel = [{ k: 'equip', id }];
+    _mpRenderTools(); _mpRenderPainel(); _mpRender();
 }
 
 // Escala: mede um trecho conhecido e reescala o andar inteiro
@@ -1122,11 +1140,14 @@ async function _mpSalvar() {
         data.atualizadoEm = firebase.firestore.FieldValue.serverTimestamp();
         data.atualizadoPor = currentUser?.username || '';
         const batch = db.batch();
+        // cópia da versão anterior (o que está no servidor agora) para o histórico
+        if (snap.exists) batch.set(ref.collection('historico').doc(), _mpRegistroHistorico(cur, 'Antes de salvar'));
         batch.set(ref, data);
         Object.keys(_mpEqPend).forEach(id => {
             batch.update(db.collection('infra_equipamentos').doc(id), { pos: _mpEqPend[id] || null });
         });
         await batch.commit();
+        _mpPodarHistorico(ref);
         _mpBaseRev = data.rev;
         showNotification('Mapa salvo! ✅', 'success');
         _mpSairEdicao();
@@ -1134,6 +1155,63 @@ async function _mpSalvar() {
         console.error('[mapa salvar]', err);
         showNotification('Erro ao salvar o mapa. Verifique as regras do Firestore.', 'error');
     }
+}
+
+// ── Histórico do andar (últimas 15 versões salvas) ───────────────────────────
+const MP_HIST_MAX = 15;
+function _mpRegistroHistorico(dados, motivo) {
+    const d = Object.assign({}, dados); delete d.id;
+    return {
+        dados: d, motivo: motivo || '',
+        rev: d.rev || 0, versaoPor: d.atualizadoPor || '', versaoEm: d.atualizadoEm || null,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: currentUser?.username || '',
+    };
+}
+async function _mpGuardarHistorico(andarId, motivo) {
+    const ref = db.collection('infra_andares').doc(andarId);
+    const snap = await ref.get(); if (!snap.exists) return;
+    await ref.collection('historico').add(_mpRegistroHistorico(snap.data(), motivo));
+    _mpPodarHistorico(ref);
+}
+function _mpMs(t) { return t && t.toMillis ? t.toMillis() : (t && t.seconds ? t.seconds * 1000 : (t && t.__ts) || 0); }
+async function _mpPodarHistorico(ref) {
+    try {
+        const snap = await ref.collection('historico').get();
+        const docs = snap.docs.slice().sort((a, b) => _mpMs(b.data().criadoEm) - _mpMs(a.data().criadoEm));
+        const sobra = docs.slice(MP_HIST_MAX);
+        if (sobra.length) { const b = db.batch(); sobra.forEach(d => b.delete(d.ref)); await b.commit(); }
+    } catch (e) { console.error('[historico podar]', e); }
+}
+async function _mpHistoricoForm() {
+    const a = _mpDraft; if (!a) return;
+    let docs = [];
+    try {
+        const snap = await db.collection('infra_andares').doc(a.id).collection('historico').get();
+        docs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((x, y) => _mpMs(y.criadoEm) - _mpMs(x.criadoEm));
+    } catch (e) { console.error('[historico]', e); showNotification('Erro ao ler o hist\u00f3rico. Verifique as regras do Firestore.', 'error'); return; }
+    const fmt = t => { const ms = _mpMs(t); return ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '\u2014'; };
+    const linhas = docs.length ? docs.map(h => `
+      <div class="mp-hist-it">
+        <div class="mp-hist-info"><b>${fmt(h.versaoEm || h.criadoEm)}</b><small>${_infraEsc(h.versaoPor || '\u2014')} \u00b7 ${(h.dados?.moveis || []).length} m\u00f3veis \u00b7 ${(h.dados?.paredes || []).length} paredes${h.motivo ? ' \u00b7 ' + _infraEsc(h.motivo) : ''}</small></div>
+        <button type="button" class="btn-secondary" data-h="${h.id}">Restaurar</button>
+      </div>`).join('') : '<div class="mp-vazio">Ainda n\u00e3o h\u00e1 vers\u00f5es guardadas. Cada Salvar guarda a anterior.</div>';
+    const html = `
+    <div class="infra-modal-head"><div class="infra-modal-title">Hist\u00f3rico \u00b7 ${_infraEsc(a.nome || '')}</div><button class="infra-x" id="mp-hi-x">\u00d7</button></div>
+    <div class="infra-modal-body"><div class="mp-dica" style="margin-top:0;">As \u00faltimas ${MP_HIST_MAX} vers\u00f5es salvas. Restaurar traz a vers\u00e3o para a edi\u00e7\u00e3o; nada \u00e9 gravado at\u00e9 voc\u00ea Salvar.</div>${linhas}</div>
+    <div class="infra-modal-foot"><button class="btn-secondary" id="mp-hi-no">Fechar</button></div>`;
+    const { ov, close } = _infraOverlay(html, { width: 'min(480px,94vw)', noBackdropClose: true });
+    ov.querySelector('#mp-hi-x').onclick = close; ov.querySelector('#mp-hi-no').onclick = close;
+    ov.querySelectorAll('[data-h]').forEach(btn => btn.onclick = () => {
+        const h = docs.find(x => x.id === btn.dataset.h); if (!h || !h.dados) return;
+        _mpPushUndo();
+        const d = _mpLerAndar(_mpClone(h.dados));
+        ['paredes', 'salas', 'moveis', 'modelos', 'offset', 'escalaImg', 'largura', 'altura', 'pxPorMetro', 'imagem', 'versaoPlanta'].forEach(k => {
+            if (d[k] !== undefined) _mpDraft[k] = d[k];
+        });
+        ['paredes', 'salas', 'moveis'].forEach(k => { if (!Array.isArray(_mpDraft[k])) _mpDraft[k] = []; });
+        _mpSel = []; _mpMarcarSujo(); close(); _mpAtualizarTudo();
+        showNotification('Vers\u00e3o restaurada na edi\u00e7\u00e3o. Confira e clique em Salvar.', 'success');
+    });
 }
 
 // ── Andares ──────────────────────────────────────────────────────────────────
@@ -1150,9 +1228,8 @@ function _mpDadosDaPlanta(key, j) {
         paredes: _mpClone(j.paredes || []), moveis: _mpClone(j.moveis || []), modelos: _mpClone(j.modelos || {}),
     };
 }
-// Andares criados com uma versão antiga da planta são atualizados uma vez, automaticamente:
-// saem as paredes da importação antiga ("p<número>") e os móveis voltam a ser os da planta.
-// Paredes desenhadas à mão, salas e equipamentos continuam.
+// Andares de uma versão antiga da planta: sai só o que veio da importação antiga de paredes
+// ("p<número>"). Móveis, salas, paredes desenhadas à mão e equipamentos não são tocados.
 function _mpAtualizarPlantas() {
     if (!_infraCanManage) return;
     _mpAndares.forEach(a => {
@@ -1160,14 +1237,18 @@ function _mpAtualizarPlantas() {
         if (!j || (a.versaoPlanta || 1) >= (j.versao || 1) || _mpMigrando.has(a.id)) return;
         if (_mpEdit && _mpDraft && _mpDraft.id === a.id) return;
         _mpMigrando.add(a.id);
-        const d = _mpDadosDaPlanta(a.planta, j);
         const manuais = (a.paredes || []).filter(w => !/^p\d+$/.test(w.id));
-        db.collection('infra_andares').doc(a.id).update({
-            paredes: manuais, moveis: d.moveis, modelos: d.modelos,
-            largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem, escalaImg: 1,
-            versaoPlanta: j.versao || 1, rev: (a.rev || 0) + 1,
+        const ref = db.collection('infra_andares').doc(a.id);
+        const upd = { versaoPlanta: j.versao || 1 };
+        const tirou = manuais.length !== (a.paredes || []).length;
+        if (tirou) Object.assign(upd, {
+            paredes: manuais, rev: (a.rev || 0) + 1,
             atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: currentUser?.username || '',
-        }).then(() => showNotification(`${a.nome}: planta atualizada (m\u00f3veis inteiros, sem paredes autom\u00e1ticas). \u2705`, 'success'))
+        });
+        // Móveis NUNCA são trocados aqui: só pelo botão "Reimportar móveis", com confirmação
+        (tirou ? _mpGuardarHistorico(a.id, 'Antes de remover paredes autom\u00e1ticas') : Promise.resolve())
+            .then(() => ref.update(upd))
+            .then(() => { if (tirou) showNotification(`${a.nome}: paredes autom\u00e1ticas antigas removidas. \u2705`, 'success'); })
             .catch(err => { console.error('[atualizar planta]', err); _mpMigrando.delete(a.id); });
     });
 }
@@ -1240,6 +1321,8 @@ function _mpAndarForm() {
       </div>
       ${a.planta ? `<label class="infra-lbl">Planta</label>
       <button type="button" class="btn-secondary" id="mp-af-reimp" style="width:100%;">Reimportar m\u00f3veis da planta</button>` : ''}
+      <label class="infra-lbl">Vers\u00f5es anteriores</label>
+      <button type="button" class="btn-secondary" id="mp-af-hist" style="width:100%;">Hist\u00f3rico e restaura\u00e7\u00e3o</button>
       <label class="infra-lbl">Zona de perigo</label>
       <button type="button" class="btn-danger" id="mp-af-del" style="width:100%;">Excluir andar</button>
     </div>
@@ -1264,6 +1347,7 @@ function _mpAndarForm() {
     };
     ov.querySelector('#mp-af-up').onclick = () => mover(-1);
     ov.querySelector('#mp-af-down').onclick = () => mover(1);
+    ov.querySelector('#mp-af-hist').onclick = () => { close(); _mpHistoricoForm(); };
     const reimp = ov.querySelector('#mp-af-reimp');
     if (reimp) reimp.onclick = () => {
         _infraConfirm('Reimportar m\u00f3veis?', 'Os m\u00f3veis deste andar voltam a ser os da planta e as paredes importadas antes saem. Paredes desenhadas \u00e0 m\u00e3o, salas e equipamentos continuam. D\u00e1 para desfazer antes de salvar.', { ok: 'Reimportar', danger: true })
@@ -1309,7 +1393,7 @@ function _mpAbrirPop(id, ev) {
         e.categoria === 'roteador' && e.ssid ? `<div class="mp-kv"><span>SSID</span><b>${_infraEsc(e.ssid)}</b></div>` : '',
     ].join('');
     pop.innerHTML = `<div class="mp-pop-head" style="--cat:${c.cor};"><span class="mp-eq-ico">${_infraIco(c.icone, 15)}</span><div><b>${_infraEsc(e.identificacao)}</b><small>${_infraEsc([e.marca, e.modelo].filter(Boolean).join(' ') || c.label)}</small></div><button class="infra-x" onclick="_mpFecharPop()">×</button></div>
-      ${linhas}<div class="mp-pop-foot"><span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>${_infraCanManage ? `<button class="btn-secondary" onclick="_mpFecharPop();openInfraEquipForm('${e.id}')">Editar</button>` : ''}</div>`;
+      ${linhas}<div class="mp-pop-foot"><span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>${_infraCanManage ? `<span class="mp-pop-acts"><button class="btn-secondary" onclick="_mpMoverEquip('${e.id}')">Mover</button><button class="btn-secondary" onclick="_mpFecharPop();openInfraEquipForm('${e.id}')">Editar</button></span>` : ''}</div>`;
     pop.style.display = 'block';
     const r = cv.getBoundingClientRect();
     let x = ev ? ev.clientX - r.left + 14 : r.width / 2, y = ev ? ev.clientY - r.top + 14 : r.height / 2;

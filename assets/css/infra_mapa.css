@@ -492,6 +492,11 @@ html.dark-mode .mp-movel {
     margin-top: 0.6rem;
 }
 
+.mp-pop-acts {
+    display: inline-flex;
+    gap: 0.35rem;
+}
+
 .mp-pop-foot .btn-secondary {
     padding: 0.35rem 0.7rem;
     font-size: 0.75rem;
@@ -712,6 +717,35 @@ html.dark-mode .mp-movel {
     color: var(--accent);
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+/* Histórico do andar */
+.mp-hist-it {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border2);
+}
+
+.mp-hist-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 0.82rem;
+    color: var(--text);
+}
+
+.mp-hist-info small {
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+
+.mp-hist-it .btn-secondary {
+    padding: 0.35rem 0.7rem;
+    font-size: 0.75rem;
+    flex-shrink: 0;
 }
 
 /* Tipos de parede */
