@@ -27,6 +27,13 @@ const INFRA_MOVEIS_LIB = [
     { key: 'lib:cadeira', label: 'Cadeira', w: 0.5, h: 0.5, d: 'M-0.22 -0.18L0.22 -0.18L0.22 0.24L-0.22 0.24Z M-0.24 -0.26L0.24 -0.26' },
     { key: 'lib:armario', label: 'Arm\u00e1rio', w: 0.9, h: 0.5, d: 'M-0.45 -0.25L0.45 -0.25L0.45 0.25L-0.45 0.25Z M0 -0.25L0 0.25' },
     { key: 'lib:rack', label: 'Rack', w: 0.6, h: 0.8, d: 'M-0.3 -0.4L0.3 -0.4L0.3 0.4L-0.3 0.4Z M-0.3 -0.4L0.3 0.4' },
+    { key: 'lib:reuleaux', label: 'Mesa Reuleaux (diretoria)', w: 1.6, h: 1.6, d: 'M0 -0.8C-0.495 -0.5142 -0.8 0.014 -0.8 0.5856C-0.305 0.8715 0.305 0.8715 0.8 0.5856C0.8 0.014 0.495 -0.5142 0 -0.8Z' },
+    { key: 'lib:estacao-dupla', label: 'Esta\u00e7\u00e3o dupla', w: 2.4, h: 1.2, d: 'M-1.2 -0.6L1.2 -0.6L1.2 0.6L-1.2 0.6Z M-1.2 0L1.2 0 M0 -0.6L0 0.6' },
+    { key: 'lib:mesa-u', label: 'Mesa em U', w: 2.4, h: 1.8, d: 'M-1.2 -0.9L1.2 -0.9L1.2 0.9L0.6 0.9L0.6 -0.3L-0.6 -0.3L-0.6 0.9L-1.2 0.9Z' },
+    { key: 'lib:gaveteiro', label: 'Gaveteiro', w: 0.4, h: 0.5, d: 'M-0.2 -0.25L0.2 -0.25L0.2 0.25L-0.2 0.25Z M-0.2 -0.08L0.2 -0.08 M-0.2 0.08L0.2 0.08' },
+    { key: 'lib:sofa', label: 'Sof\u00e1', w: 1.8, h: 0.8, d: 'M-0.9 -0.4L0.9 -0.4L0.9 0.4L-0.9 0.4Z M-0.9 -0.15L0.9 -0.15 M-0.72 -0.15L-0.72 0.4 M0.72 -0.15L0.72 0.4' },
+    { key: 'lib:bancada', label: 'Bancada', w: 2, h: 0.6, d: 'M-1 -0.3L1 -0.3L1 0.3L-1 0.3Z M-1 -0.22L1 -0.22' },
+    { key: 'lib:redonda-p', label: 'Mesa redonda pequena', w: 0.8, h: 0.8, d: 'M0 -0.4C0.2209 -0.4 0.4 -0.2209 0.4 0C0.4 0.2209 0.2209 0.4 0 0.4C-0.2209 0.4 -0.4 0.2209 -0.4 0C-0.4 -0.2209 -0.2209 -0.4 0 -0.4Z' },
 ];
 const MP_TOOLS = [
     { key: 'sel', label: 'Selecionar', ico: '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>' },
@@ -97,6 +104,14 @@ function _mpImg(a) {
     if (j) return { href: a.imagem + '?v=' + (j.versao || 1), w: j.largura * k, h: j.altura * k };
     return { href: a.imagem, w: a.largura, h: a.altura };
 }
+// Tamanho atual de um móvel (m), já com a escala
+function _mpTamMovel(a, m) {
+    const md = _mpModelo(a, m.m) || { w: 1, h: 1 };
+    return { w: (md.w || 1) * Math.abs(m.sx || 1), h: (md.h || 1) * Math.abs(m.sy || 1), mw: md.w || 1, mh: md.h || 1 };
+}
+// Ícone de equipamento: 40 cm de diâmetro na planta (acompanha o zoom), entre 5 e 26 px na tela
+const MP_EQ_RAIO_M = 0.2;
+function _mpEqRaioPx(s) { return Math.max(5, Math.min(26, MP_EQ_RAIO_M / s)); }
 function _mpEquipDoAndar(id) { return (_infraEquip || []).filter(e => { const p = _mpEqPos(e); return p && p.andarId === id; }); }
 function _mpSvg() { return document.getElementById('mp-svg'); }
 function _mpPxM() {   // metros por pixel de tela
@@ -402,7 +417,7 @@ function _mpPainelSel() {
     if (_mpTool === 'movel') {
         return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
             `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
-              <svg viewBox="-1.3 -1.3 2.6 2.6" width="46" height="46"><path d="${m.d}" fill="none" stroke="currentColor" stroke-width="0.06"/></svg><span>${m.label}</span></button>`).join('') +
+              <svg viewBox="${-Math.max(m.w, m.h) / 2 - 0.1} ${-Math.max(m.w, m.h) / 2 - 0.1} ${Math.max(m.w, m.h) + 0.2} ${Math.max(m.w, m.h) + 0.2}" width="46" height="46"><path d="${m.d}" fill="none" stroke="currentColor" stroke-width="${Math.max(m.w, m.h) * 0.035}"/></svg><span>${m.label}</span></button>`).join('') +
             `</div><div class="mp-dica">Os móveis importados da planta podem ser duplicados com Ctrl+D.</div>`;
     }
     if (_mpTool === 'alinhar') {
@@ -457,9 +472,15 @@ function _mpPainelSel() {
         const lib = m.m.startsWith('lib:') ? INFRA_MOVEIS_LIB.find(x => x.key === m.m) : null;
         const grupo = _mpEhGrupo(a, m.id);
         return `<div class="mp-sec">${lib ? lib.label : (grupo ? 'Grupo de m\u00f3veis' : 'M\u00f3vel da planta')}</div>
+          <div class="infra-grid2">
+            <div><label class="infra-lbl">Largura (m)</label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" value="${_mpR(_mpTamMovel(a, m).w, 2)}" onchange="_mpSetProp('largura', this.value)"></div>
+            <div><label class="infra-lbl">Profundidade (m)</label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" value="${_mpR(_mpTamMovel(a, m).h, 2)}" onchange="_mpSetProp('profundidade', this.value)"></div>
+          </div>
           <label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label>
           <input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)">
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('espelhar')">Espelhar</button><button type="button" class="btn-secondary" onclick="_mpSetProp('original')">Tamanho original</button></div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>
+          <div class="mp-dica">Arraste as al\u00e7as quadradas para mudar o tamanho (Shift mant\u00e9m a propor\u00e7\u00e3o).</div>
           ${grupo ? `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDesagrupar()" title="Ctrl+Shift+G">Desagrupar</button></div>` : ''}
           <div class="mp-dica">Para juntar pe\u00e7as soltas: selecione todas (arraste uma caixa) e use Agrupar (Ctrl+G).</div>`;
     }
@@ -474,6 +495,27 @@ function _mpPainelSel() {
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpRemoverDoMapa('${e.id}')">Tirar do mapa</button></div>`;
     }
     return '';
+}
+// Nome da sala quebrado em linhas dentro da largura da sala (recalcula a cada zoom)
+function _mpTextoSala(sl, c, s) {
+    const nome = (sl.nome || '').trim(); if (!nome) return '';
+    const xs = sl.pts.map(q => q[0]);
+    const larg = (Math.max(...xs) - Math.min(...xs)) * 0.88;
+    let fs = Math.max(0.28, 13 * s);
+    const CH = 0.6;                                    // largura média de um caractere (em "fs")
+    const palavras = nome.split(/\s+/);
+    const maior = Math.max(...palavras.map(p => p.length));
+    if (maior * fs * CH > larg) fs = Math.max(fs * 0.55, larg / (maior * CH));   // palavra longa: letra menor
+    const porLinha = Math.max(1, Math.floor(larg / (fs * CH)));
+    const linhas = [];
+    palavras.forEach(p => {
+        const ult = linhas[linhas.length - 1];
+        if (ult && (ult + ' ' + p).length <= porLinha) linhas[linhas.length - 1] = ult + ' ' + p;
+        else linhas.push(p);
+    });
+    const ini = -(linhas.length - 1) / 2 * 1.15;
+    return `<text x="${c.x}" y="${c.y}" font-size="${fs}" style="stroke-width:${fs * 0.22}px">` + linhas.map((l, i) =>
+        `<tspan x="${c.x}" dy="${i === 0 ? ini : 1.15}em">${_infraEsc(l)}</tspan>`).join('') + `</text>`;
 }
 function _mpArea(pts) {
     let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a[0] * b[1] - b[0] * a[1]; }
@@ -513,13 +555,13 @@ function _mpRender() {
             const c = _mpCentroide(sl.pts);
             return `<g class="mp-sala ${sel('sala', sl.id) ? 'sel' : ''}" data-k="sala" data-id="${sl.id}">
               <polygon points="${sl.pts.map(p => p.join(',')).join(' ')}"/>
-              <text x="${c.x}" y="${c.y}" font-size="${Math.max(0.28, 13 * s)}">${_infraEsc(sl.nome || '')}</text></g>`;
+              ${_mpTextoSala(sl, c, s)}</g>`;
         }).join('');
     }
     if (_mpCam.moveis) {
         h += (a.moveis || []).map(m => {
             const md = _mpModelo(a, m.m); if (!md) return '';
-            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
+            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
         }).join('');
     }
     if (_mpCam.paredes) {
@@ -536,9 +578,10 @@ function _mpRender() {
             const p = _mpEqPos(e); const c = _infraCat(e.categoria); const st = _infraStatus(e.status);
             const inner = INFRA_ICONES[c.icone] || INFRA_ICONES['box'];
             const foco = _mpFoco === e.id ? `<circle r="22" class="mp-foco"/>` : '';
-            return `<g class="mp-eq ${sel('equip', e.id) ? 'sel' : ''}" data-k="equip" data-id="${e.id}" transform="translate(${p.x} ${p.y}) scale(${s})">
-              ${foco}<circle r="12" fill="${c.cor}" stroke="${st.key === 'ativo' ? '#fff' : st.cor}" stroke-width="2.5"/>
-              <g transform="rotate(${p.rot || 0}) translate(-7 -7) scale(0.5833)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</g>
+            const rpx = _mpEqRaioPx(s), sc = s * rpx / 12, comIcone = rpx >= 10;
+            return `<g class="mp-eq ${sel('equip', e.id) ? 'sel' : ''}" data-k="equip" data-id="${e.id}" transform="translate(${p.x} ${p.y}) scale(${sc})">
+              ${foco}<circle r="12" fill="${c.cor}" stroke="${st.key === 'ativo' ? '#fff' : st.cor}" stroke-width="${comIcone ? 2.5 : 1.5}"/>
+              ${comIcone ? `<g transform="rotate(${p.rot || 0}) translate(-7 -7) scale(0.5833)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</g>` : ''}
               <title>${_infraEsc(e.identificacao)}${e.ip ? ' · ' + _infraEsc(e.ip) : ''}</title></g>`;
         }).join('');
     }
@@ -552,8 +595,16 @@ function _mpRender() {
         } else if (it.k === 'movel' || it.k === 'equip') {
             const o = it.k === 'movel' ? a.moveis.find(x => x.id === it.id) : _mpEqPos((_infraEquip || []).find(x => x.id === it.id) || {});
             if (o) {
-                const md = it.k === 'movel' ? _mpModelo(a, o.m) : null;
-                const raio = Math.max(md ? Math.max(md.w || 1.2, md.h || 1.2) / 2 : 0, 18 * s) + 14 * s;
+                const tm = it.k === 'movel' ? _mpTamMovel(a, o) : null;
+                const raio = (tm ? Math.max(Math.max(tm.w, tm.h) / 2, 12 * s) : _mpEqRaioPx(s) * s) + 14 * s;
+                if (tm) {
+                    // 8 alças de tamanho, no sistema do próprio móvel (giram junto)
+                    const r = (o.rot || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+                    [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].forEach(([ux, uy]) => {
+                        const lx = ux * tm.w / 2, ly = uy * tm.h / 2;
+                        h += `<rect class="mp-handle mp-res" data-k="h-res" data-i="${ux},${uy}" x="${o.x + lx * c - ly * sn - 4.5 * s}" y="${o.y + lx * sn + ly * c - 4.5 * s}" width="${9 * s}" height="${9 * s}"/>`;
+                    });
+                }
                 const ang = ((o.rot || 0) - 90) * Math.PI / 180;
                 const hx = o.x + Math.cos(ang) * raio, hy = o.y + Math.sin(ang) * raio;
                 h += `<line class="mp-handle-ln" x1="${o.x}" y1="${o.y}" x2="${hx}" y2="${hy}" stroke-width="${1.2 * s}"/>
@@ -581,7 +632,7 @@ function _mpRender() {
     }
     if (_mpEdit && (_mpTool === 'movel' || (_mpTool === 'equip' && _mpEqPlace)) && T.cursor) {
         if (_mpTool === 'movel') { const md = _mpModelo(a, _mpLib); h += `<path class="mp-movel mp-fantasma" transform="translate(${T.cursor.x} ${T.cursor.y})" d="${md.d}" vector-effect="non-scaling-stroke"/>`; }
-        else h += `<circle class="mp-fantasma-eq" cx="${T.cursor.x}" cy="${T.cursor.y}" r="${12 * s}"/>`;
+        else h += `<circle class="mp-fantasma-eq" cx="${T.cursor.x}" cy="${T.cursor.y}" r="${_mpEqRaioPx(s) * s}"/>`;
     }
     if (_mpDrag && _mpDrag.mode === 'band' && _mpDrag.cur) {
         const b0 = _mpDrag.p0, b1 = _mpDrag.cur;
@@ -696,6 +747,11 @@ function _mpDown(ev) {
     if (alvo && alvo.k === 'h-end') {
         const w = _mpDraft.paredes.find(x => x.id === _mpSel[0].id);
         _mpDrag = { mode: 'end', w, i: alvo.i, undo: false };
+    } else if (alvo && alvo.k === 'h-res') {
+        const m = _mpDraft.moveis.find(x => x.id === _mpSel[0].id);
+        const tm = _mpTamMovel(_mpDraft, m);
+        const [ux, uy] = alvo.i.split(',').map(Number);
+        _mpDrag = { mode: 'res', m, ux, uy, W: tm.w, H: tm.h, mw: tm.mw, mh: tm.mh, cx: m.x, cy: m.y, rot: m.rot || 0, sgx: Math.sign(m.sx || 1), sgy: Math.sign(m.sy || 1), undo: false };
     } else if (alvo && alvo.k === 'h-rot') {
         const it = _mpSel[0];
         _mpDrag = { mode: 'rot', it, undo: false };
@@ -755,6 +811,26 @@ function _mpMove(ev) {
         const o = D.i === '1' ? { x: D.w.x2, y: D.w.y2 } : { x: D.w.x1, y: D.w.y1 };
         const q = _mpSnap(p, o, ev, D.w.id);
         D.w['x' + D.i] = q.x; D.w['y' + D.i] = q.y;
+    } else if (D.mode === 'res') {
+        // lado oposto fica parado; Shift (ou canto com Shift) mantém a proporção
+        const r = D.rot * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+        const dx = p.x - D.cx, dy = p.y - D.cy;
+        const lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
+        const ax = -D.ux * D.W / 2, ay = -D.uy * D.H / 2;
+        const MIN = 0.1;
+        let W = D.W, H = D.H;
+        if (D.ux) W = Math.max(MIN, D.ux * (lx - ax));
+        if (D.uy) H = Math.max(MIN, D.uy * (ly - ay));
+        if (ev.shiftKey) {
+            const f = D.ux && D.uy ? Math.max(W / D.W, H / D.H) : (D.ux ? W / D.W : H / D.H);
+            W = Math.max(MIN, D.W * f); H = Math.max(MIN, D.H * f);
+        }
+        W = Math.round(W * 100) / 100; H = Math.round(H * 100) / 100;
+        // novo centro local: âncora + metade do novo tamanho (eixos sem alça ficam no centro)
+        const ncx = D.ux ? ax + D.ux * W / 2 : (ev.shiftKey && D.uy ? 0 : 0);
+        const ncy = D.uy ? ay + D.uy * H / 2 : 0;
+        D.m.x = _mpR(D.cx + ncx * c - ncy * sn); D.m.y = _mpR(D.cy + ncx * sn + ncy * c);
+        D.m.sx = _mpR(D.sgx * W / D.mw, 4); D.m.sy = _mpR(D.sgy * H / D.mh, 4);
     } else if (D.mode === 'rot') {
         const it = D.it;
         const o = it.k === 'movel' ? _mpDraft.moveis.find(x => x.id === it.id) : _mpEqPos((_infraEquip || []).find(x => x.id === it.id));
@@ -889,6 +965,13 @@ function _mpSetProp(campo, v) {
             if (campo === 'setor') sl.setor = v || '';
         } else if (s.k === 'movel' && campo === 'rot') {
             const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = ((parseFloat(v) || 0) % 360 + 360) % 360;
+        } else if (s.k === 'movel' && ['largura', 'profundidade', 'espelhar', 'original'].includes(campo)) {
+            const m = a.moveis.find(x => x.id === s.id); if (!m) return;
+            const tm = _mpTamMovel(a, m); const n = parseFloat(v);
+            if (campo === 'largura' && n > 0) m.sx = _mpR(Math.sign(m.sx || 1) * n / tm.mw, 4);
+            if (campo === 'profundidade' && n > 0) m.sy = _mpR(Math.sign(m.sy || 1) * n / tm.mh, 4);
+            if (campo === 'espelhar') m.sx = -(m.sx || 1);
+            if (campo === 'original') { m.sx = Math.sign(m.sx || 1); m.sy = 1; }
         } else if (s.k === 'equip' && campo === 'rot') {
             const e = (_infraEquip || []).find(x => x.id === s.id); const p = e && _mpEqPos(e);
             if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: ((parseFloat(v) || 0) % 360 + 360) % 360 });
@@ -921,15 +1004,16 @@ function _mpDuplicar() {
 
 // ── Agrupar / desagrupar ─────────────────────────────────────────────────────
 // Os desenhos usam só M/L/C/Z absolutos: dá para girar e deslocar número a número.
-function _mpPathTransform(d, rot, dx, dy) {
+function _mpPathTransform(d, rot, dx, dy, sx, sy) {
     const r = (rot || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+    const kx = sx == null ? 1 : sx, ky = sy == null ? 1 : sy;
     const tk = d.match(/[MLCZ]|-?\d*\.?\d+(?:e-?\d+)?/gi) || [];
     const out = []; let par = null;
     tk.forEach(t => {
         if (/^[MLCZ]$/i.test(t)) { out.push(t.toUpperCase()); par = null; return; }
         const v = parseFloat(t);
         if (par === null) { par = v; return; }
-        const x = par, y = v; par = null;
+        const x = par * kx, y = v * ky; par = null;
         out.push(_mpR(x * c - y * sn + dx) + ' ' + _mpR(x * sn + y * c + dy));
     });
     return out.join(' ').replace(/ ?([MLCZ]) ?/g, '$1');
@@ -950,7 +1034,7 @@ function _mpAgrupar() {
     const ms = _mpSel.filter(s => s.k === 'movel').map(s => a.moveis.find(x => x.id === s.id)).filter(Boolean);
     if (ms.length < 2) { showNotification('Selecione ao menos 2 móveis para agrupar.', 'warn'); return; }
     _mpPushUndo();
-    const pecas = ms.map(m => ({ m, d: _mpPathTransform(_mpModelo(a, m.m).d, m.rot || 0, m.x, m.y) }));
+    const pecas = ms.map(m => ({ m, d: _mpPathTransform(_mpModelo(a, m.m).d, m.rot || 0, m.x, m.y, m.sx || 1, m.sy || 1) }));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     pecas.forEach(p => { const b = _mpPathBBox(p.d); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); });
     const cx = _mpR((x0 + x1) / 2), cy = _mpR((y0 + y1) / 2);
@@ -959,7 +1043,7 @@ function _mpAgrupar() {
     a.modelos[gid] = {
         d: pecas.map(p => _mpPathTransform(p.d, 0, -cx, -cy)).join(' '),
         w: _mpR(x1 - x0, 2), h: _mpR(y1 - y0, 2),
-        partes: ms.map(m => ({ m: m.m, x: _mpR(m.x - cx), y: _mpR(m.y - cy), rot: m.rot || 0 })),
+        partes: ms.map(m => ({ m: m.m, x: _mpR(m.x - cx), y: _mpR(m.y - cy), rot: m.rot || 0, sx: m.sx || 1, sy: m.sy || 1 })),
     };
     const ids = new Set(ms.map(m => m.id));
     a.moveis = a.moveis.filter(m => !ids.has(m.id));
@@ -977,8 +1061,21 @@ function _mpDesagrupar() {
     const novos = [];
     grupos.forEach(g => {
         const md = a.modelos[g.m]; const r = (g.rot || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+        const gx = g.sx || 1, gy = g.sy || 1;
+        const simples = gx === 1 && gy === 1;
         md.partes.forEach(p => {
-            const n = { id: _mpId('m'), m: p.m, x: _mpR(g.x + p.x * c - p.y * sn), y: _mpR(g.y + p.x * sn + p.y * c), rot: (((p.rot || 0) + (g.rot || 0)) % 360 + 360) % 360 };
+            const px = p.x * gx, py = p.y * gy;   // posição da peça dentro do grupo, já com a escala do grupo
+            const n = { id: _mpId('m'), m: p.m, x: _mpR(g.x + px * c - py * sn), y: _mpR(g.y + px * sn + py * c), rot: (((p.rot || 0) + (g.rot || 0)) % 360 + 360) % 360 };
+            if (simples) { if ((p.sx || 1) !== 1) n.sx = p.sx; if ((p.sy || 1) !== 1) n.sy = p.sy; }
+            else {
+                // grupo redimensionado: o desenho da peça é "assado" com a escala do grupo
+                const base = _mpModelo(a, p.m);
+                const bid = _mpId('b');
+                const dd = _mpPathTransform(_mpPathTransform(base.d, p.rot || 0, 0, 0, p.sx || 1, p.sy || 1), 0, 0, 0, gx, gy);
+                const bb = _mpPathBBox(dd);
+                a.modelos[bid] = { d: dd, w: _mpR(bb.x1 - bb.x0, 2), h: _mpR(bb.y1 - bb.y0, 2) };
+                n.m = bid; n.rot = g.rot || 0;
+            }
             a.moveis.push(n); novos.push({ k: 'movel', id: n.id });
         });
     });

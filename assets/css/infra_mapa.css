@@ -271,8 +271,7 @@ html.dark-mode .mp-img {
     dominant-baseline: middle;
     paint-order: stroke;
     stroke: var(--surface);
-    stroke-width: 3px;
-    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
 }
 
 .mp-sala.sel polygon {
@@ -368,6 +367,11 @@ html.dark-mode .mp-movel {
     stroke-width: 2px;
     vector-effect: non-scaling-stroke;
     cursor: pointer;
+}
+
+.mp-handle.mp-res {
+    fill: var(--surface);
+    cursor: nwse-resize;
 }
 
 .mp-handle.rot {
