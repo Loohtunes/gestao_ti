@@ -292,6 +292,46 @@ html.dark-mode .mp-img {
 .mp-mat-vidro { stroke: #22d3ee; background: #22d3ee; }
 .mp-mat-madeira { stroke: #a16207; background: #a16207; }
 .mp-mat-metal { stroke: #64748b; background: #64748b; }
+.mp-mat-porta-madeira { stroke: #c2410c; background: #c2410c; }
+.mp-mat-porta-vidro { stroke: #0891b2; background: #0891b2; }
+.mp-mat-porta-metal { stroke: #334155; background: #334155; }
+.mp-mat-porta-divisoria { stroke: #15803d; background: #15803d; }
+
+.mp-porta line,
+.mp-porta path {
+    fill: none;
+    stroke-linecap: butt;
+}
+
+.mp-porta.aberta .mp-porta-arco {
+    opacity: 0.8;
+}
+
+.mp-porta.sel {
+    filter: drop-shadow(0 0 3px var(--accent));
+}
+
+.mp-porta-hit[data-k="porta"]:hover {
+    stroke: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+i.mp-tipo-porta {
+    border-radius: 2px;
+    background-image: linear-gradient(90deg, transparent 40%, rgba(255, 255, 255, 0.7) 40% 60%, transparent 60%) !important;
+}
+
+.vt-acts3 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+}
+
+.vt-acts3 .btn-secondary {
+    flex: 1;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.74rem;
+}
 
 .mp-parede.sel {
     stroke: var(--accent);

@@ -18,9 +18,12 @@ const VT_BANDAS = {
     '5': { label: '5 GHz', f: c => c ? 5000 + 5 * c : 5250, n: 2.4, laje: 20, canais: () => INFRA_CANAIS_5 },
 };
 // Perda por parede atravessada (dB): [2.4 GHz, 5 GHz]
-const VT_ATEN = { alvenaria: [8, 12], concreto: [12, 18], drywall: [3, 5], divisoria: [3, 4], vidro: [2, 3], madeira: [3, 4], metal: [20, 30] };
+const VT_ATEN = {
+    alvenaria: [8, 12], concreto: [12, 18], drywall: [3, 5], divisoria: [3, 4], vidro: [2, 3], madeira: [3, 4], metal: [20, 30],
+    'porta-madeira': [3, 4], 'porta-vidro': [2, 3], 'porta-metal': [15, 20], 'porta-divisoria': [3, 4],
+};
 // Classes da grade: 0 livre · 1 parede pesada da planta · 2 parede leve da planta · 3+ paredes desenhadas
-const VT_CLASSES = [null, 'alvenaria', 'divisoria'].concat(INFRA_MATERIAIS.map(m => m.key));
+const VT_CLASSES = [null, 'alvenaria', 'divisoria'].concat(INFRA_MATERIAIS.map(m => m.key), INFRA_PORTAS.map(m => m.key));
 const VT_A24 = VT_CLASSES.map(k => k ? (VT_ATEN[k] || VT_ATEN.alvenaria)[0] : 0);
 const VT_A5 = VT_CLASSES.map(k => k ? (VT_ATEN[k] || VT_ATEN.alvenaria)[1] : 0);
 const VT_FAIXAS = [
@@ -37,6 +40,7 @@ let _vt = { banda: '5', vista: 'todos', modelo: '', rot: '', interf: true, med: 
 try { Object.assign(_vt, JSON.parse(localStorage.getItem('infra-vt') || '{}')); } catch (e) { }
 Object.assign(_vt, { sim: false, antes: false, medir: false, colocar: '' });
 let _vtSim = { pos: {}, cfg: {}, virt: [] };
+let _vtPortas = {};                // porta id -> aberta (só para análise; não salva)
 let _vtMed = [];
 let _vtMedUnsub = null;
 let _vtRaf = 0;
@@ -62,7 +66,7 @@ function _vtEntrar() {
     }
     _mpAndares.forEach(a => _vtMascara(a.planta));   // paredes de todos os andares (sinal entre andares)
 }
-function _vtSair() { _vt.medir = false; _vt.colocar = ''; _vt.sim = false; _vt.antes = false; _vtSim = { pos: {}, cfg: {}, virt: [] }; }
+function _vtSair() { _vtPortas = {}; _vt.medir = false; _vt.colocar = ''; _vt.sim = false; _vt.antes = false; _vtSim = { pos: {}, cfg: {}, virt: [] }; }
 function _vtEsc() {
     if (_vt.medir || _vt.colocar) { _vt.medir = false; _vt.colocar = ''; _mpHint(); _mpRenderPainel(); return; }
     _mpFecharPop();
@@ -71,7 +75,7 @@ function _vtHint() {
     if (_vt.colocar) return 'Clique no mapa para posicionar o roteador simulado · Esc cancela';
     if (_vt.medir) return 'Clique no ponto onde o sinal foi medido · Esc cancela';
     if (_vt.sim) return 'Arraste os roteadores para simular · nada é salvo até aplicar';
-    return 'Clique num roteador para isolar · arraste para mover a vista · roda do mouse para zoom';
+    return 'Clique num roteador para isolar ou numa porta para abrir/fechar · roda do mouse para zoom';
 }
 
 // ── Máscara e grade de paredes ───────────────────────────────────────────────
@@ -100,7 +104,8 @@ function _vtGrade(a) {
     if (msk === false) return null;   // ainda carregando
     const im = _mpImg(a);
     const W = im.w || a.largura || 30, H = im.h || a.altura || 20;
-    const key = [a.id, _mpR(W, 3), _mpR(H, 3), msk ? msk.w : 0, JSON.stringify(a.paredes || [])].join('|');
+    const portas = (a.paredes || []).filter(_mpEhPorta);
+    const key = [a.id, _mpR(W, 3), _mpR(H, 3), msk ? msk.w : 0, JSON.stringify(a.paredes || []), portas.map(w => _vtPortaAberta(w) ? 1 : 0).join('')].join('|');
     const c = _vtGrades[a.id]; if (c && c.key === key) return c;
     const cols = Math.ceil(W / VT_PASSO), rows = Math.ceil(H / VT_PASSO), g = new Uint8Array(cols * rows);
     if (msk) {
@@ -121,15 +126,21 @@ function _vtGrade(a) {
         }
     }
     // paredes desenhadas: apagam a parede da planta em volta e entram com o material escolhido
-    const ps = a.paredes || [];
+    const ps = (a.paredes || []).filter(w => !_mpEhPorta(w));
     ps.forEach(w => _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, VT_PASSO) + 0.12, v => (v === 1 || v === 2) ? 0 : v));
     ps.forEach(w => {
         const cl = Math.max(3, VT_CLASSES.indexOf(w.mat || 'alvenaria', 3));
         _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, VT_PASSO * 0.75), () => cl);
     });
+    // portas: abrem o vão (planta ou parede desenhada) e, fechadas, entram com a perda do tipo
+    portas.forEach(w => {
+        _vtPintarSeg(g, cols, rows, w, 0.25, () => 0, true);
+        if (!_vtPortaAberta(w)) { const cl = VT_CLASSES.indexOf(w.mat, 3); if (cl > 0) _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.04) / 2, VT_PASSO * 0.75), () => cl, true); }
+    });
     return (_vtGrades[a.id] = { key, W, H, cols, rows, g });
 }
-function _vtPintarSeg(g, cols, rows, w, r, f) {
+function _vtPortaAberta(w) { return Object.prototype.hasOwnProperty.call(_vtPortas, w.id) ? _vtPortas[w.id] : !!w.aberta; }
+function _vtPintarSeg(g, cols, rows, w, r, f, plano) {
     const i0 = Math.max(0, Math.floor((Math.min(w.x1, w.x2) - r) / VT_PASSO)), i1 = Math.min(cols - 1, Math.floor((Math.max(w.x1, w.x2) + r) / VT_PASSO));
     const j0 = Math.max(0, Math.floor((Math.min(w.y1, w.y2) - r) / VT_PASSO)), j1 = Math.min(rows - 1, Math.floor((Math.max(w.y1, w.y2) + r) / VT_PASSO));
     const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy || 1e-9, r2 = r * r;
@@ -137,7 +148,9 @@ function _vtPintarSeg(g, cols, rows, w, r, f) {
         const py = (j + 0.5) * VT_PASSO;
         for (let i = i0; i <= i1; i++) {
             const px = (i + 0.5) * VT_PASSO;
-            const t = Math.max(0, Math.min(1, ((px - w.x1) * dx + (py - w.y1) * dy) / L2));
+            const t0 = ((px - w.x1) * dx + (py - w.y1) * dy) / L2;
+            if (plano && (t0 < 0 || t0 > 1)) continue;   // ponta reta: não come a parede ao lado do vão
+            const t = Math.max(0, Math.min(1, t0));
             const qx = w.x1 + t * dx - px, qy = w.y1 + t * dy - py;
             if (qx * qx + qy * qy <= r2) { const k = j * cols + i; g[k] = f(g[k]); }
         }
@@ -439,6 +452,12 @@ function _vtClique(alvo, p, ev) {
         _vtGuardarPrefs(); _mpRenderPainel(); _mpRender(); return;
     }
     if (alvo && alvo.k === 'vt-med') { _vtPopMedicao(alvo.id, ev); return; }
+    if (alvo && alvo.k === 'porta') {
+        const w = (A.paredes || []).find(x => x.id === alvo.id); if (!w) return;
+        const nova = !_vtPortaAberta(w);
+        if (nova === !!w.aberta) delete _vtPortas[w.id]; else _vtPortas[w.id] = nova;
+        _mpRenderPainel(); _mpRender(); return;
+    }
     if (alvo && alvo.k === 'equip') { _mpAbrirPop(alvo.id, ev); return; }
     _mpFecharPop();
 }
@@ -477,6 +496,13 @@ function _vtPainelSinal(A) {
     h += `<label class="mp-chk"><input type="checkbox" ${_vt.interf ? 'checked' : ''} onchange="_vtSet('interf', this.checked)"> Interferência <i class="vt-hachura"></i></label>
       <label class="mp-chk"><input type="checkbox" ${_vt.med ? 'checked' : ''} onchange="_vtSet('med', this.checked)"> Medições</label>
       <label class="mp-chk"><input type="checkbox" ${_vt.calib ? 'checked' : ''} onchange="_vtSet('calib', this.checked)"> Ajustar pelas medições <small class="vt-mut">${aj.n ? (aj.off > 0 ? '+' : '') + aj.off + ' dB' : 'sem medições'}</small></label>`;
+    // portas (análise)
+    const portas = (A.paredes || []).filter(_mpEhPorta);
+    if (portas.length) {
+        const ab = portas.filter(_vtPortaAberta).length, mud = portas.filter(w => Object.prototype.hasOwnProperty.call(_vtPortas, w.id)).length;
+        h += `<div class="mp-sec">Portas</div><div class="mp-kv"><span>Abertas · fechadas</span><b>${ab} · ${portas.length - ab}</b></div>
+          <div class="vt-acts3"><button type="button" class="btn-secondary" onclick="_vtPortasTodas(true)">Abrir todas</button><button type="button" class="btn-secondary" onclick="_vtPortasTodas(false)">Fechar todas</button>${mud ? `<button type="button" class="btn-secondary" onclick="_vtPortasTodas(null)">Padrão</button>` : ''}</div>`;
+    }
     // roteadores
     if (!rots.length) {
         h += `<div class="mp-sec">Roteadores</div><div class="mp-vazio">Nenhum roteador ativo no mapa. Posicione em Editar mapa → Equipamento.</div>`;
@@ -506,6 +532,11 @@ function _vtPainelSinal(A) {
           <button type="button" class="btn-secondary vt-larga" onclick="infraModelosRedeAbrir()">Modelos de roteador</button>`;
     }
     return h;
+}
+function _vtPortasTodas(v) {
+    const A = _mpAndarSalvo(); if (!A) return;
+    (A.paredes || []).filter(_mpEhPorta).forEach(w => { if (v === null || v === !!w.aberta) delete _vtPortas[w.id]; else _vtPortas[w.id] = v; });
+    _mpRenderPainel(); _mpRender();
 }
 function _vtSetAntes(v) { _vt.antes = !!v; _mpRenderPainel(); _mpRender(); }
 function _vtLinhaRot(r, A, banda) {

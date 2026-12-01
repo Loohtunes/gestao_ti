@@ -15,10 +15,19 @@ const INFRA_MATERIAIS = [
     { key: 'drywall', label: 'Drywall', esp: 0.10 },
     { key: 'divisoria', label: 'Divis\u00f3ria', esp: 0.05 },
     { key: 'vidro', label: 'Vidro', esp: 0.04 },
-    { key: 'madeira', label: 'Porta de madeira', esp: 0.04 },
+    { key: 'madeira', label: 'Madeira', esp: 0.04 },
     { key: 'metal', label: 'Metal', esp: 0.05 },
 ];
-function _mpMaterial(k) { return INFRA_MATERIAIS.find(m => m.key === k) || INFRA_MATERIAIS[0]; }
+// Portas: ficam na lista de paredes com tipo 'porta' (aberta/fechada muda o mapa de calor)
+const INFRA_PORTAS = [
+    { key: 'porta-madeira', label: 'Madeira', esp: 0.04 },
+    { key: 'porta-vidro', label: 'Vidro', esp: 0.02 },
+    { key: 'porta-metal', label: 'Metal', esp: 0.05 },
+    { key: 'porta-divisoria', label: 'Divisória', esp: 0.04 },
+];
+function _mpMaterial(k) { return INFRA_MATERIAIS.find(m => m.key === k) || INFRA_PORTAS.find(m => m.key === k) || INFRA_MATERIAIS[0]; }
+function _mpEhPorta(w) { return !!w && w.tipo === 'porta'; }
+function _mpEhTipoPorta(k) { return String(k || '').startsWith('porta-'); }
 const INFRA_MOVEIS_LIB = [
     { key: 'lib:mesa', label: 'Mesa reta', w: 1.2, h: 0.6, d: 'M-0.6 -0.3L0.6 -0.3L0.6 0.3L-0.6 0.3Z' },
     { key: 'lib:mesa-l', label: 'Mesa em L', w: 1.5, h: 1.5, d: 'M-0.75 -0.75L0.75 -0.75L0.75 -0.15L-0.15 -0.15L-0.15 0.75L-0.75 0.75Z' },
@@ -137,6 +146,51 @@ function _mpCentroide(pts) {
     let x = 0, y = 0; pts.forEach(p => { x += p[0]; y += p[1]; });
     return { x: x / pts.length, y: y / pts.length };
 }
+// Ponto para o nome da sala: o mais distante das bordas, sempre dentro da área
+// (em retângulo é o centro; em L fica no meio da parte mais larga).
+const _mpRotuloCache = new Map();
+function _mpDistPoligono(x, y, pts) {
+    let dentro = false, min = Infinity;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xa, ya] = pts[i], [xb, yb] = pts[j];
+        if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) dentro = !dentro;
+        const dx = xb - xa, dy = yb - ya, L2 = dx * dx + dy * dy || 1e-12;
+        const t = Math.max(0, Math.min(1, ((x - xa) * dx + (y - ya) * dy) / L2));
+        min = Math.min(min, Math.hypot(xa + t * dx - x, ya + t * dy - y));
+    }
+    return dentro ? min : -min;
+}
+function _mpCentroRotulo(pts) {
+    if (!pts || pts.length < 3) return _mpCentroide(pts || [[0, 0]]);
+    const key = pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';');
+    const hit = _mpRotuloCache.get(key); if (hit) return hit;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+    const lado = Math.min(x1 - x0, y1 - y0) || 0.1, prec = 0.02;
+    const cel = (x, y, h) => { const d = _mpDistPoligono(x, y, pts); return { x, y, h, d, max: d + h * Math.SQRT2 }; };
+    // começa pelo centro de área (bom palpite)
+    let A = 0, cx = 0, cy = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const f = pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+        A += f; cx += (pts[j][0] + pts[i][0]) * f; cy += (pts[j][1] + pts[i][1]) * f;
+    }
+    let best = A ? cel(cx / (3 * A), cy / (3 * A), 0) : cel((x0 + x1) / 2, (y0 + y1) / 2, 0);
+    const fila = [];
+    for (let x = x0; x < x1; x += lado) for (let y = y0; y < y1; y += lado) fila.push(cel(x + lado / 2, y + lado / 2, lado / 2));
+    let it = 0;
+    while (fila.length && it++ < 4000) {
+        let bi = 0; for (let i = 1; i < fila.length; i++) if (fila[i].max > fila[bi].max) bi = i;
+        const c = fila.splice(bi, 1)[0];
+        if (c.d > best.d) best = c;
+        if (c.max - best.d <= prec) continue;
+        const h = c.h / 2;
+        fila.push(cel(c.x - h, c.y - h, h), cel(c.x + h, c.y - h, h), cel(c.x - h, c.y + h, h), cel(c.x + h, c.y + h, h));
+    }
+    const r = { x: best.x, y: best.y };
+    if (_mpRotuloCache.size > 300) _mpRotuloCache.clear();
+    _mpRotuloCache.set(key, r);
+    return r;
+}
 // Ímã: pontas de paredes e vértices de salas; senão grade. Shift trava ortogonal em relação a "de".
 function _mpSnap(p, de, ev, ignorar) {
     const a = _mpAndar(); const lim = MP_SNAP_PX * _mpPxM();
@@ -162,6 +216,9 @@ function _mpSnap(p, de, ev, ignorar) {
 // O Firestore não aceita lista dentro de lista: os cantos das salas são gravados
 // como [{x,y}] e convertidos para [[x,y]] na memória.
 function _mpLerAndar(a) {
+    // paredes antigas do tipo "Porta de madeira" viram portas de madeira fechadas
+    if (Array.isArray(a.paredes)) a.paredes = a.paredes.map(w => (w.mat === 'madeira' && !w.tipo)
+        ? Object.assign({}, w, { tipo: 'porta', mat: 'porta-madeira', aberta: false, lado: 1 }) : w);
     if (Array.isArray(a.salas)) a.salas = a.salas.map(sl => Object.assign({}, sl, {
         pts: (sl.pts || []).map(q => Array.isArray(q) ? q : [q.x, q.y]),
     }));
@@ -337,7 +394,7 @@ function _mpHint() {
     const h = document.getElementById('mp-hint'); if (!h) return;
     const t = {
         sel: 'Clique para selecionar · Shift soma · arraste no vazio para selecionar vários · R gira 90°',
-        parede: () => `${_mpMaterial(_mpParedeTipo).label} \u00b7 ${Math.round(_mpParedeEsp * 100)} cm \u00b7 clique no in\u00edcio e no fim \u00b7 Shift trava reto \u00b7 Esc encerra`,
+        parede: () => _mpEhTipoPorta(_mpParedeTipo) ? `Porta de ${_mpMaterial(_mpParedeTipo).label.toLowerCase()} \u00b7 clique nas duas pontas do vão \u00b7 Esc encerra` : `${_mpMaterial(_mpParedeTipo).label} \u00b7 ${Math.round(_mpParedeEsp * 100)} cm \u00b7 clique no in\u00edcio e no fim \u00b7 Shift trava reto \u00b7 Esc encerra`,
         sala: 'Clique nos cantos · duplo clique ou clique no 1º ponto fecha',
         movel: 'Escolha o móvel no painel e clique no mapa',
         equip: 'Arraste da lista ou escolha e clique no mapa',
@@ -368,9 +425,33 @@ function _mpRenderPainel() {
 }
 function _mpSetTab(t) { _mpTab = t; _mpRenderPainel(); }
 
+// Porta: fechada = folha no vão; aberta = folha girada 90° + arco de abertura
+function _mpDesenhoPorta(w, s, aberta, selecionada, hit, clicavel) {
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L = Math.hypot(dx, dy) || 0.01;
+    const ux = dx / L, uy = dy / L, lado = w.lado || 1, nx = -uy * lado, ny = ux * lado;
+    const j = Math.max(0.08, 5 * s), sw = Math.max(w.esp || 0.04, 2.5 * s);
+    const cl = `mp-porta mp-mat-${w.mat} ${selecionada ? 'sel' : ''} ${aberta ? 'aberta' : ''}`;
+    let g = `<g class="${cl}">`;
+    // batentes
+    [[w.x1, w.y1], [w.x2, w.y2]].forEach(([x, y]) => { g += `<line class="mp-porta-bat" x1="${x - nx * j}" y1="${y - ny * j}" x2="${x + nx * j}" y2="${y + ny * j}" stroke-width="${Math.max(1.5 * s, 0.02)}"/>`; });
+    if (aberta) {
+        const fx = w.x1 + nx * L, fy = w.y1 + ny * L;
+        g += `<line class="mp-porta-folha" x1="${w.x1}" y1="${w.y1}" x2="${fx}" y2="${fy}" stroke-width="${sw}"/>
+          <path class="mp-porta-arco" d="M${w.x2} ${w.y2} A${L} ${L} 0 0 ${lado > 0 ? 1 : 0} ${fx} ${fy}" stroke-width="${Math.max(1.2 * s, 0.015)}" stroke-dasharray="${4 * s} ${3 * s}"/>`;
+    } else {
+        g += `<line class="mp-porta-folha" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${sw}"/>`;
+    }
+    g += `</g>`;
+    if (hit || clicavel) {
+        g += `<line class="mp-hit mp-porta-hit" data-k="${clicavel ? 'porta' : 'parede'}" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit || 0, 10 * s, 0.15)}"><title>Porta ${_infraEsc(_mpMaterial(w.mat).label.toLowerCase())} · ${aberta ? 'aberta' : 'fechada'}</title></line>`;
+    }
+    return g;
+}
+
 function _mpPainelCamadas() {
     const item = (k, lbl) => `<label class="mp-chk"><input type="checkbox" ${_mpCam[k] ? 'checked' : ''} onchange="_mpCamada('${k}', this.checked)"> ${lbl}</label>`;
-    const leg = INFRA_MATERIAIS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key}"></i>${m.label}</span>`).join('');
+    const leg = INFRA_MATERIAIS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key}"></i>${m.label}</span>`).join('')
+        + INFRA_PORTAS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key} mp-tipo-porta"></i>Porta ${m.label.toLowerCase()}</span>`).join('');
     const a = _mpAndar();
     return `<div class="mp-sec">Mostrar</div>
       ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}
@@ -435,9 +516,14 @@ function _mpPainelSel() {
         return `<div class="mp-sec">Tipo de parede</div><div class="mp-tipos">` + INFRA_MATERIAIS.map(m =>
             `<button type="button" class="mp-tipo ${_mpParedeTipo === m.key ? 'on' : ''}" onclick="_mpEscolherTipoParede('${m.key}')">
               <i class="mp-mat-${m.key}"></i><span>${m.label}</span><small>${Math.round(m.esp * 100)} cm</small></button>`).join('') +
-            `</div><label class="infra-lbl">Espessura (cm)</label>
+            `</div><div class="mp-sec">Portas</div><div class="mp-tipos">` + INFRA_PORTAS.map(m =>
+            `<button type="button" class="mp-tipo ${_mpParedeTipo === m.key ? 'on' : ''}" onclick="_mpEscolherTipoParede('${m.key}')">
+              <i class="mp-mat-${m.key} mp-tipo-porta"></i><span>${m.label}</span><small>porta</small></button>`).join('') +
+            (_mpEhTipoPorta(_mpParedeTipo)
+                ? `</div><div class="mp-dica">Clique nas duas pontas do vão. A porta nasce fechada; mude o padrão em Selecionar.</div>`
+                : `</div><label class="infra-lbl">Espessura (cm)</label>
             <input class="infra-inp infra-mono" type="number" min="1" max="100" step="1" value="${Math.round(_mpParedeEsp * 100)}" onchange="_mpEspParede(this.value)">
-            <div class="mp-dica">Clique no in\u00edcio e no fim de cada parede. Para trocar o tipo de uma parede pronta, use Selecionar e clique nela.</div>`;
+            <div class="mp-dica">Clique no in\u00edcio e no fim de cada parede. Para trocar o tipo de uma parede pronta, use Selecionar e clique nela.</div>`);
     }
     if (_mpTool === 'movel') {
         return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
@@ -467,12 +553,26 @@ function _mpPainelSel() {
         return `<div class="mp-sec">${_mpSel.length} itens selecionados</div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>` +
             (nMov >= 2 || temGrupo ? `<div class="mp-acts">${nMov >= 2 ? `<button type="button" class="btn-secondary" onclick="_mpAgrupar()" title="Ctrl+G">Agrupar m\u00f3veis</button>` : ''}${temGrupo ? `<button type="button" class="btn-secondary" onclick="_mpDesagrupar()" title="Ctrl+Shift+G">Desagrupar</button>` : ''}</div>` : '') +
-            (_mpSel.every(s => s.k === 'parede') ? `<label class="infra-lbl">Material</label><select class="infra-inp" onchange="_mpSetProp('mat', this.value)"><option value="">—</option>${INFRA_MATERIAIS.map(m => `<option value="${m.key}">${m.label}</option>`).join('')}</select>` : '');
+            (() => {
+                if (!_mpSel.every(s => s.k === 'parede')) return '';
+                const ws = _mpSel.map(s => a.paredes.find(x => x.id === s.id)).filter(Boolean);
+                const lista = ws.every(_mpEhPorta) ? INFRA_PORTAS : (ws.some(_mpEhPorta) ? null : INFRA_MATERIAIS);
+                return lista ? `<label class="infra-lbl">${lista === INFRA_PORTAS ? 'Tipo de porta' : 'Material'}</label><select class="infra-inp" onchange="_mpSetProp('mat', this.value)"><option value="">—</option>${lista.map(m => `<option value="${m.key}">${m.label}</option>`).join('')}</select>` : '';
+            })();
     }
     const s = _mpSel[0];
     if (s.k === 'parede') {
         const w = a.paredes.find(x => x.id === s.id); if (!w) return '';
         const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+        if (_mpEhPorta(w)) return `<div class="mp-sec">Porta</div>
+          <div class="mp-kv"><span>Largura do vão</span><b>${_mpR(L, 2)} m</b></div>
+          <label class="infra-lbl">Tipo</label>
+          <select class="infra-inp" onchange="_mpSetProp('mat', this.value)">${INFRA_PORTAS.map(m => `<option value="${m.key}" ${w.mat === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+          <label class="infra-lbl">Normalmente</label>
+          <div class="vt-seg"><button type="button" class="${w.aberta ? '' : 'on'}" onclick="_mpSetProp('aberta', false)">Fechada</button><button type="button" class="${w.aberta ? 'on' : ''}" onclick="_mpSetProp('aberta', true)">Aberta</button></div>
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('lado')">Inverter lado da abertura</button></div>
+          <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir porta</button></div>
+          <div class="mp-dica">Na Vista Técnica, clique na porta para abrir ou fechar (só para análise).</div>`;
         return `<div class="mp-sec">Parede</div>
           <div class="mp-kv"><span>Comprimento</span><b>${_mpR(L, 2)} m</b></div>
           <label class="infra-lbl">Material</label>
@@ -525,7 +625,15 @@ function _mpPainelSel() {
 function _mpTextoSala(sl, c, s) {
     const nome = (sl.nome || '').trim(); if (!nome) return '';
     const xs = sl.pts.map(q => q[0]);
-    const larg = (Math.max(...xs) - Math.min(...xs)) * 0.88;
+    let larg = (Math.max(...xs) - Math.min(...xs)) * 0.88;
+    // largura da sala na linha do nome (sala em L não "vaza")
+    const cortes = [];
+    for (let i = 0, j = sl.pts.length - 1; i < sl.pts.length; j = i++) {
+        const [xa, ya] = sl.pts[i], [xb, yb] = sl.pts[j];
+        if ((ya > c.y) !== (yb > c.y)) cortes.push(xa + (c.y - ya) * (xb - xa) / (yb - ya));
+    }
+    cortes.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < cortes.length; i += 2) if (c.x >= cortes[i] && c.x <= cortes[i + 1]) { larg = Math.min(larg, 2 * Math.min(c.x - cortes[i], cortes[i + 1] - c.x) * 0.88); break; }
     let fs = Math.max(0.28, 13 * s);
     const CH = 0.6;                                    // largura média de um caractere (em "fs")
     const palavras = nome.split(/\s+/);
@@ -579,7 +687,7 @@ function _mpRender() {
 
     if (_mpCam.salas) {
         h += (a.salas || []).map(sl => {
-            const c = _mpCentroide(sl.pts);
+            const c = _mpCentroRotulo(sl.pts);
             return `<g class="mp-sala ${sel('sala', sl.id) ? 'sel' : ''}" data-k="sala" data-id="${sl.id}">
               <polygon points="${sl.pts.map(p => p.join(',')).join(' ')}"/>
               ${_mpTextoSala(sl, c, s)}</g>`;
@@ -593,7 +701,9 @@ function _mpRender() {
     }
     if (_mpCam.paredes) {
         const hit = _mpEdit ? Math.max(8 * s, 0.1) : 0;
+        const tecP = !_mpEdit && _mpModo === 'tecnica' && typeof _vtPortaAberta === 'function';
         h += (a.paredes || []).map(w => {
+            if (_mpEhPorta(w)) return _mpDesenhoPorta(w, s, tecP ? _vtPortaAberta(w) : !!w.aberta, sel('parede', w.id), hit, tecP);
             const cl = `mp-parede mp-mat-${w.mat || 'alvenaria'} ${sel('parede', w.id) ? 'sel' : ''}`;
             const vis = `<line class="${cl}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(w.esp || 0.1, 2 * s)}"/>`;
             const ht = hit ? `<line class="mp-hit" data-k="parede" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit, w.esp || 0)}"/>` : '';
@@ -735,8 +845,14 @@ function _mpDown(ev) {
         if (!T.a) { T.a = q; }
         else if (_mpDist(T.a, q) > 0.05) {
             _mpPushUndo();
-            _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpParedeEsp, mat: _mpParedeTipo });
-            T.a = q; _mpMarcarSujo();
+            if (_mpEhTipoPorta(_mpParedeTipo)) {
+                _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpMaterial(_mpParedeTipo).esp, mat: _mpParedeTipo, tipo: 'porta', aberta: false, lado: 1 });
+                T.a = null;
+            } else {
+                _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpParedeEsp, mat: _mpParedeTipo });
+                T.a = q;
+            }
+            _mpMarcarSujo();
         }
         _mpRender(); return;
     }
@@ -999,7 +1115,9 @@ function _mpSetProp(campo, v) {
     _mpSel.forEach(s => {
         if (s.k === 'parede') {
             const w = a.paredes.find(x => x.id === s.id); if (!w) return;
-            if (campo === 'mat' && v) { w.mat = v; w.esp = _mpMaterial(v).esp; }
+            if (campo === 'mat' && v && _mpEhPorta(w) === _mpEhTipoPorta(v)) { w.mat = v; w.esp = _mpMaterial(v).esp; }
+            if (campo === 'aberta' && _mpEhPorta(w)) w.aberta = !!v;
+            if (campo === 'lado' && _mpEhPorta(w)) w.lado = -(w.lado || 1);
             if (campo === 'esp') { const n = parseFloat(v); if (n > 0) w.esp = _mpR(n, 3); }
         } else if (s.k === 'sala') {
             const sl = a.salas.find(x => x.id === s.id); if (!sl) return;
