@@ -311,6 +311,14 @@ html.dark-mode .mp-img {
     filter: drop-shadow(0 0 3px var(--accent));
 }
 
+.mp-porta-prev line,
+.mp-porta-prev path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
 .mp-porta-hit[data-k="porta"]:hover {
     stroke: color-mix(in srgb, var(--accent) 25%, transparent);
 }

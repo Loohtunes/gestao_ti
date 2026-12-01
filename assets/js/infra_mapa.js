@@ -85,6 +85,7 @@ let _mpCarregado = false;
 let _mpBusca = '';
 let _mpSpace = false;
 let _mpUltClique = null;
+let _mpPortaPrevInv = false;      // mouse sobre "Inverter lado": prévia do lado oposto
 let _mpModo = 'planta';           // 'planta' | 'tecnica' (Vista Técnica, infra_tecnica.js)
 let _mpParedeTipo = 'alvenaria';  // tipo usado nas próximas paredes desenhadas
 let _mpParedeEsp = 0.15;
@@ -442,10 +443,26 @@ function _mpDesenhoPorta(w, s, aberta, selecionada, hit, clicavel) {
         g += `<line class="mp-porta-folha" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${sw}"/>`;
     }
     g += `</g>`;
+    // editor: porta selecionada mostra, pontilhado, para onde ela abre (ou abriria, com o mouse em "Inverter lado")
+    if (_mpEdit && selecionada && _mpSel.length === 1 && (!aberta || _mpPortaPrevInv)) {
+        const pl = _mpPortaPrevInv ? -lado : lado, px = -uy * pl, py = ux * pl;
+        const fx = w.x1 + px * L, fy = w.y1 + py * L, sp = Math.max(1.5 * s, 0.02);
+        g += `<g class="mp-porta-prev"><line x1="${w.x1}" y1="${w.y1}" x2="${fx}" y2="${fy}" stroke-width="${sp}" stroke-dasharray="${3 * s} ${3 * s}"/>
+          <path d="M${w.x2} ${w.y2} A${L} ${L} 0 0 ${pl > 0 ? 1 : 0} ${fx} ${fy}" stroke-width="${sp}" stroke-dasharray="${3 * s} ${3 * s}"/></g>`;
+    }
     if (hit || clicavel) {
         g += `<line class="mp-hit mp-porta-hit" data-k="${clicavel ? 'porta' : 'parede'}" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit || 0, 10 * s, 0.15)}"><title>Porta ${_infraEsc(_mpMaterial(w.mat).label.toLowerCase())} · ${aberta ? 'aberta' : 'fechada'}</title></line>`;
     }
     return g;
+}
+
+// depois do clique, mostra o lado novo até o mouse sair do botão
+let _mpPortaPrevTrava = false;
+function _mpPortaPrev(v) {
+    if (!v) _mpPortaPrevTrava = false;
+    if (v && _mpPortaPrevTrava) return;
+    if (_mpPortaPrevInv === v) return;
+    _mpPortaPrevInv = v; _mpRender();
 }
 
 function _mpPainelCamadas() {
@@ -570,7 +587,7 @@ function _mpPainelSel() {
           <select class="infra-inp" onchange="_mpSetProp('mat', this.value)">${INFRA_PORTAS.map(m => `<option value="${m.key}" ${w.mat === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
           <label class="infra-lbl">Normalmente</label>
           <div class="vt-seg"><button type="button" class="${w.aberta ? '' : 'on'}" onclick="_mpSetProp('aberta', false)">Fechada</button><button type="button" class="${w.aberta ? 'on' : ''}" onclick="_mpSetProp('aberta', true)">Aberta</button></div>
-          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('lado')">Inverter lado da abertura</button></div>
+          <div class="mp-acts"><button type="button" class="btn-secondary" onmouseenter="_mpPortaPrev(true)" onmouseleave="_mpPortaPrev(false)" onclick="_mpPortaPrevInv=false;_mpPortaPrevTrava=true;_mpSetProp('lado')">Inverter lado da abertura</button></div>
           <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir porta</button></div>
           <div class="mp-dica">Na Vista Técnica, clique na porta para abrir ou fechar (só para análise).</div>`;
         return `<div class="mp-sec">Parede</div>
