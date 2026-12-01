@@ -57,13 +57,15 @@
 
 ### Infraestrutura — Vista Técnica
 > Mapa de calor dos roteadores e áreas críticas
-- [ ] Cálculo de sinal com as paredes lidas da planta
-- [ ] Vistas individual, por modelo e em conjunto
-- [ ] Simulação de posição com antes × depois
-- [ ] Medições reais e calibração
-- [ ] Relatório de áreas críticas, interferência e carga
-- [ ] Catálogo de modelos de roteador no Firestore (`infra_modelos_rede`)
-- [ ] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`)
+- Base: máscara de paredes gerada dos PDFs (`img/plantas/*-paredes.png`)
+- [x] Cálculo de sinal com as paredes lidas da planta
+- [x] Vistas individual, por modelo e em conjunto
+- [x] Simulação de posição com antes × depois
+- [x] Medições reais e calibração
+- [x] Relatório de áreas críticas, interferência e carga
+- [x] Catálogo de modelos de roteador no Firestore (`infra_modelos_rede`)
+- [ ] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`) em prod
+- [ ] Validação no ambiente de teste
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos

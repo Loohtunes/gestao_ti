@@ -27,7 +27,7 @@ const INFRA_MOVEIS_LIB = [
     { key: 'lib:cadeira', label: 'Cadeira', w: 0.5, h: 0.5, d: 'M-0.22 -0.18L0.22 -0.18L0.22 0.24L-0.22 0.24Z M-0.24 -0.26L0.24 -0.26' },
     { key: 'lib:armario', label: 'Arm\u00e1rio', w: 0.9, h: 0.5, d: 'M-0.45 -0.25L0.45 -0.25L0.45 0.25L-0.45 0.25Z M0 -0.25L0 0.25' },
     { key: 'lib:rack', label: 'Rack', w: 0.6, h: 0.8, d: 'M-0.3 -0.4L0.3 -0.4L0.3 0.4L-0.3 0.4Z M-0.3 -0.4L0.3 0.4' },
-    { key: 'lib:reuleaux', label: 'Mesa Reuleaux (diretoria)', w: 1.6, h: 1.6, d: 'M0 -0.8C-0.495 -0.5142 -0.8 0.014 -0.8 0.5856C-0.305 0.8715 0.305 0.8715 0.8 0.5856C0.8 0.014 0.495 -0.5142 0 -0.8Z' },
+    { key: 'lib:reuleaux', label: 'Mesa Reuleaux', w: 1.6, h: 1.6, d: 'M0 -0.8C-0.495 -0.5142 -0.8 0.014 -0.8 0.5856C-0.305 0.8715 0.305 0.8715 0.8 0.5856C0.8 0.014 0.495 -0.5142 0 -0.8Z' },
     { key: 'lib:estacao-dupla', label: 'Esta\u00e7\u00e3o dupla', w: 2.4, h: 1.2, d: 'M-1.2 -0.6L1.2 -0.6L1.2 0.6L-1.2 0.6Z M-1.2 0L1.2 0 M0 -0.6L0 0.6' },
     { key: 'lib:mesa-u', label: 'Mesa em U', w: 2.4, h: 1.8, d: 'M-1.2 -0.9L1.2 -0.9L1.2 0.9L0.6 0.9L0.6 -0.3L-0.6 -0.3L-0.6 0.9L-1.2 0.9Z' },
     { key: 'lib:gaveteiro', label: 'Gaveteiro', w: 0.4, h: 0.5, d: 'M-0.2 -0.25L0.2 -0.25L0.2 0.25L-0.2 0.25Z M-0.2 -0.08L0.2 -0.08 M-0.2 0.08L0.2 0.08' },
@@ -76,6 +76,7 @@ let _mpCarregado = false;
 let _mpBusca = '';
 let _mpSpace = false;
 let _mpUltClique = null;
+let _mpModo = 'planta';           // 'planta' | 'tecnica' (Vista Técnica, infra_tecnica.js)
 let _mpParedeTipo = 'alvenaria';  // tipo usado nas próximas paredes desenhadas
 let _mpParedeEsp = 0.15;
 let _mpGhostOp = 0.45;           // transparência do andar de referência (Alinhar)
@@ -197,6 +198,10 @@ function _mpVisivel() { return !!document.getElementById('panel-mapa')?.classLis
 
 // Chamado ao sair da aba Mapa: protege alterações não salvas
 function infraMapaPodeSair() {
+    if (_mpModo === 'tecnica' && typeof _vtSimSujo === 'function' && _vtSimSujo()) {
+        return _infraConfirm('Sair da simulação?', 'As posições e canais simulados serão perdidos.', { ok: 'Descartar', danger: true })
+            .then(ok => { if (ok) { _vtSair(); _mpRenderPainel(); _mpRender(); } return ok; });
+    }
     if (!(_mpEdit && _mpDirty)) { return Promise.resolve(true); }
     return _infraConfirm('Sair sem salvar?', 'As alterações do mapa serão perdidas.', { ok: 'Descartar', danger: true })
         .then(ok => { if (ok) _mpSairEdicao(); return ok; });
@@ -227,8 +232,8 @@ function _mpMontarEstrutura() {
     <div class="mp-top">
       <div class="mp-andares" id="mp-andares"></div>
       <div class="mp-modo">
-        <button type="button" class="on">Planta</button>
-        <button type="button" disabled title="Próxima entrega">Vista Técnica</button>
+        <button type="button" id="mp-modo-planta" class="on" onclick="_mpSetModo('planta')">Planta</button>
+        <button type="button" id="mp-modo-tec" onclick="_mpSetModo('tecnica')">Vista Técnica</button>
       </div>
       <div class="mp-top-r" id="mp-top-r"></div>
     </div>
@@ -284,7 +289,24 @@ function _mpAtualizarTudo() {
     if (!_mpView && temAndar) _mpFit(false); else _mpRender();
 }
 
+function _mpSetModo(m) {
+    if (m === _mpModo || typeof _vtEntrar !== 'function') return;
+    if (m === 'tecnica' && _mpEdit) return;
+    const troca = () => {
+        _mpModo = m; _mpFecharPop();
+        if (m === 'tecnica') { _mpTab = 'vt'; _vtEntrar(); } else { _vtSair(); _mpTab = 'busca'; }
+        _mpAtualizarTudo();
+    };
+    if (m === 'planta' && _vtSimSujo()) {
+        _infraConfirm('Sair da simulação?', 'As posições e canais simulados serão perdidos.', { ok: 'Descartar', danger: true }).then(ok => { if (ok) troca(); });
+    } else troca();
+}
 function _mpRenderTopo() {
+    const bp = document.getElementById('mp-modo-planta'), bt = document.getElementById('mp-modo-tec');
+    if (bp && bt) {
+        bp.classList.toggle('on', _mpModo === 'planta'); bt.classList.toggle('on', _mpModo === 'tecnica');
+        bt.disabled = _mpEdit || !_mpAndar(); bt.title = _mpEdit ? 'Salve ou cancele a edição' : '';
+    }
     const box = document.getElementById('mp-andares'); if (!box) return;
     box.innerHTML = _mpAndares.map(a =>
         `<button type="button" class="mp-andar ${a.id === _mpAndarId ? 'on' : ''}" onclick="_mpTrocarAndar('${a.id}')">${_infraEsc(a.nome || 'Andar')}</button>`).join('')
@@ -323,6 +345,7 @@ function _mpHint() {
         alinhar: !_mpRefId ? 'Escolha o andar de refer\u00eancia no painel' : 'Arraste a planta roxa at\u00e9 encaixar \u00b7 setas: 5 cm \u00b7 Shift+setas: 50 cm',
     };
     const tt = t[_mpTool];
+    if (!_mpEdit && _mpModo === 'tecnica') { h.textContent = _vtHint(); return; }
     h.textContent = _mpEdit ? (typeof tt === 'function' ? tt() : (tt || '')) : 'Arraste para mover · roda do mouse para zoom · clique num equipamento para ver os dados';
 }
 
@@ -331,12 +354,14 @@ function _mpRenderPainel() {
     const side = document.getElementById('mp-side'); if (!side) return;
     const a = _mpAndar();
     if (!a) { side.innerHTML = ''; return; }
+    const tec = !_mpEdit && _mpModo === 'tecnica';
     const tabs = _mpEdit
         ? [['sel', 'Seleção'], ['equip', 'Equipamentos'], ['cam', 'Camadas']]
-        : [['busca', 'Equipamentos'], ['cam', 'Camadas']];
+        : (tec ? [['vt', 'Sinal'], ['rel', 'Relatório'], ['cam', 'Camadas']] : [['busca', 'Equipamentos'], ['cam', 'Camadas']]);
     if (!tabs.some(t => t[0] === _mpTab)) _mpTab = tabs[0][0];
     let corpo = '';
-    if (_mpTab === 'cam') corpo = _mpPainelCamadas();
+    if (tec && _mpTab !== 'cam') corpo = _vtPainel(_mpTab);
+    else if (_mpTab === 'cam') corpo = _mpPainelCamadas();
     else if (_mpTab === 'equip' || _mpTab === 'busca') corpo = _mpPainelEquip();
     else corpo = _mpPainelSel();
     side.innerHTML = `<div class="mp-side-tabs">${tabs.map(t => `<button type="button" class="${_mpTab === t[0] ? 'on' : ''}" onclick="_mpSetTab('${t[0]}')">${t[1]}</button>`).join('')}</div><div class="mp-side-body">${corpo}</div>`;
@@ -534,6 +559,8 @@ function _mpRender() {
     const sel = (k, id) => _mpSel.some(x => x.k === k && x.id === id);
     let h = '';
 
+    const tec = !_mpEdit && _mpModo === 'tecnica';
+    if (tec) h += _vtCamadaCalor(a, s);
     if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img"/>`; }
 
     // Andar de referência (planta inteira em roxo) — só na ferramenta Alinhar
@@ -573,7 +600,8 @@ function _mpRender() {
             return vis + ht;
         }).join('');
     }
-    if (_mpCam.equip) {
+    if (tec) h += _vtCamadaTopo(a, s);
+    else if (_mpCam.equip) {
         h += _mpEquipDoAndar(a.id).map(e => {
             const p = _mpEqPos(e); const c = _infraCat(e.categoria); const st = _infraStatus(e.status);
             const inner = INFRA_ICONES[c.icone] || INFRA_ICONES['box'];
@@ -640,7 +668,7 @@ function _mpRender() {
     }
     g.innerHTML = h;
     svg.classList.toggle('mp-editando', _mpEdit);
-    svg.dataset.tool = _mpEdit ? _mpTool : 'ver';
+    svg.dataset.tool = _mpEdit ? _mpTool : (tec ? (_vt.medir || _vt.colocar ? 'vt-marcar' : 'vt') : 'ver');
 }
 
 // ── Vista (zoom / pan / ajustar) ─────────────────────────────────────────────
@@ -679,6 +707,12 @@ function _mpDown(ev) {
     if (!_mpAndar()) return;
     _mpFecharPop();
     const p = _mpPt(ev);
+    // Vista Técnica: clique (isolar, medir, simulado) ou arrastar roteador na simulação
+    if (!_mpEdit && _mpModo === 'tecnica' && ev.button === 0 && !_mpSpace) {
+        const al = _mpAlvo(ev);
+        _mpDrag = _vtPodeArrastar(al) ? { mode: 'vt-mover', id: al.id } : { mode: 'vt-click', alvo: al, p, sx: ev.clientX, sy: ev.clientY };
+        _mpSvg().setPointerCapture(ev.pointerId); return;
+    }
     // Pan: botão do meio, Espaço+arrastar ou fora da edição
     if (ev.button === 1 || _mpSpace || (!_mpEdit && ev.button === 0)) {
         const alvo = _mpAlvo(ev);
@@ -778,6 +812,11 @@ function _mpMove(ev) {
         _mpView = Object.assign({}, D.v, { x: D.v.x - (ev.clientX - D.sx) * D.m, y: D.v.y - (ev.clientY - D.sy) * D.m });
         _mpRender(); return;
     }
+    if (D && D.mode === 'vt-click') {
+        if (Math.hypot(ev.clientX - D.sx, ev.clientY - D.sy) > 4) { _mpDrag = { mode: 'pan', sx: D.sx, sy: D.sy, v: Object.assign({}, _mpView), m: _mpPxM() }; }
+        return;
+    }
+    if (D && D.mode === 'vt-mover') { _vtMover(D.id, _mpPt(ev)); return; }
     if (D && D.mode === 'click-eq') {
         if (Math.hypot(ev.clientX - D.sx, ev.clientY - D.sy) > 4) { _mpDrag = { mode: 'pan', sx: D.sx, sy: D.sy, v: Object.assign({}, _mpView), m: _mpPxM() }; }
         return;
@@ -848,6 +887,8 @@ function _mpUp(ev) {
     try { _mpSvg().releasePointerCapture(ev.pointerId); } catch (e) { }
     if (!D) return;
     if (D.mode === 'click-eq') { _mpAbrirPop(D.id, ev); return; }
+    if (D.mode === 'vt-click') { _vtClique(D.alvo, D.p, ev); return; }
+    if (D.mode === 'vt-mover') { _vtSoltar(D.id); return; }
     if (D.mode === 'band' && D.cur) {
         const x0 = Math.min(D.p0.x, D.cur.x), x1 = Math.max(D.p0.x, D.cur.x), y0 = Math.min(D.p0.y, D.cur.y), y1 = Math.max(D.p0.y, D.cur.y);
         const den = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
@@ -911,6 +952,7 @@ function _mpKey(ev) {
     const tag = (ev.target.tagName || '').toLowerCase();
     if (['input', 'textarea', 'select'].includes(tag) || document.querySelector('.infra-overlay')) return;
     if (ev.code === 'Space') { _mpSpace = true; if (_mpEdit) ev.preventDefault(); return; }
+    if (!_mpEdit && _mpModo === 'tecnica' && ev.key === 'Escape') { _vtEsc(); return; }
     if (!_mpEdit) return;
     const k = ev.key.toLowerCase();
     if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); ev.shiftKey ? _mpRefazer() : _mpDesfazer(); return; }
@@ -1185,6 +1227,10 @@ function _mpMarcarSujo() { _mpDirty = true; _mpRenderTopo(); }
 function _mpEntrarEdicao() {
     if (!_infraCanManage) return;
     const a = _mpAndarSalvo(); if (!a) return;
+    if (_mpModo === 'tecnica') {
+        if (_vtSimSujo()) { showNotification('Aplique ou descarte a simulação antes de editar.', 'warn'); return; }
+        _mpModo = 'planta'; _vtSair();
+    }
     _mpDraft = _mpClone(a);
     ['paredes', 'salas', 'moveis'].forEach(k => { if (!Array.isArray(_mpDraft[k])) _mpDraft[k] = []; });
     if (!_mpDraft.modelos) _mpDraft.modelos = {};

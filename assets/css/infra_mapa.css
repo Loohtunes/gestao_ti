@@ -807,3 +807,379 @@ html.dark-mode .mp-movel {
         max-height: 50vh;
     }
 }
+/* ── Vista Técnica ─────────────────────────────────────────────────────────── */
+.vt-calor {
+    opacity: 0.58;
+    pointer-events: none;
+}
+
+.vt-interf {
+    opacity: 0.4;
+    image-rendering: pixelated;
+    pointer-events: none;
+}
+
+#mp-svg[data-tool="vt-marcar"] {
+    cursor: crosshair;
+}
+
+.vt-rot circle {
+    fill: #10b981;
+    stroke: #fff;
+}
+
+.vt-rot.virt circle {
+    fill: #8b5cf6;
+}
+
+.vt-rot.dim {
+    opacity: 0.35;
+}
+
+.vt-rot.arrasta {
+    cursor: grab;
+}
+
+.vt-rot circle.vt-rot-anel {
+    fill: none;
+    stroke: #10b981;
+    stroke-width: 2.5;
+    animation: vt-pulso 1.6s ease-in-out infinite;
+}
+
+.vt-rot.outro circle {
+    fill: none;
+    stroke: var(--muted);
+}
+
+.vt-rot text,
+.vt-med text {
+    fill: var(--text);
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-linejoin: round;
+}
+
+.vt-rot text.vt-rot-ch {
+    fill: var(--muted);
+    font-weight: 600;
+}
+
+@keyframes vt-pulso {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+.vt-dev circle {
+    stroke: #fff;
+    opacity: 0.55;
+}
+
+.vt-dev.wifi circle {
+    opacity: 1;
+}
+
+.vt-med rect {
+    stroke: #0f172a;
+    cursor: pointer;
+}
+
+.vt-orig {
+    fill: none;
+    stroke: var(--muted);
+    pointer-events: none;
+}
+
+.vt-seg {
+    display: flex;
+    border: 1px solid var(--border2);
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--surface);
+}
+
+.vt-seg button {
+    flex: 1;
+    padding: 0.38rem 0.4rem;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-display);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.vt-seg button + button {
+    border-left: 1px solid var(--border2);
+}
+
+.vt-seg button.on {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    color: var(--accent);
+}
+
+.vt-sel {
+    margin-top: 0.4rem;
+    width: 100%;
+}
+
+.vt-leg {
+    margin: 0.8rem 0 0.4rem;
+}
+
+.vt-leg-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #15803d, #22c55e 28%, #a3e635 47%, #facc15 61%, #fb923c 74%, #ef4444 85%, #991b1b);
+}
+
+.vt-leg-num {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.2rem;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    color: var(--muted);
+}
+
+.vt-leg-fx,
+.vt-fx-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.7rem;
+    margin-top: 0.45rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.vt-leg-fx span,
+.vt-fx-list span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.vt-leg-fx i,
+.vt-fx-list i,
+.vt-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.vt-fx-list b {
+    color: var(--text);
+}
+
+.vt-hachura {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(45deg, #9333ea 0 3px, transparent 3px 6px);
+    opacity: 0.8;
+}
+
+.vt-mut {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+
+.vt-larga {
+    width: 100%;
+    margin-bottom: 0.35rem;
+}
+
+.btn-secondary.on {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.vt-rot-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+    cursor: pointer;
+    --cat: #10b981;
+}
+
+.vt-rot-row.virt {
+    --cat: #8b5cf6;
+}
+
+.vt-rot-row:hover {
+    background: var(--surface2);
+}
+
+.vt-rot-row.on {
+    background: color-mix(in srgb, #10b981 12%, var(--surface));
+}
+
+.vt-rot-cfg {
+    display: grid;
+    grid-template-columns: 1fr 64px auto;
+    gap: 0.35rem;
+    margin: 0 0 0.45rem 2.2rem;
+}
+
+.vt-rot-cfg .infra-inp {
+    padding: 0.3rem 0.45rem;
+    font-size: 0.76rem;
+}
+
+.vt-virt {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.35rem;
+    margin: 0.45rem 0 0.2rem;
+}
+
+.vt-virt .infra-inp {
+    padding: 0.35rem 0.45rem;
+    font-size: 0.76rem;
+    min-width: 0;
+}
+
+.vt-barra {
+    display: flex;
+    height: 12px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--surface2);
+}
+
+.vt-barra i {
+    display: block;
+    height: 100%;
+}
+
+.vt-cmp {
+    margin-top: 0.3rem;
+    padding: 0.1rem 0.6rem 0.4rem;
+    border: 1px dashed var(--border2);
+    border-radius: 9px;
+}
+
+.vt-bom {
+    color: #16a34a;
+}
+
+.vt-ruim {
+    color: #ef4444;
+}
+
+.vt-aten {
+    color: #f59e0b;
+}
+
+.vt-sala-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.4rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.vt-sala-row:hover,
+.vt-link:hover {
+    background: var(--surface2);
+    cursor: pointer;
+}
+
+.vt-sala-nome {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.vt-sala-nome small {
+    display: block;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.7rem;
+}
+
+.vt-sala-row b {
+    font-size: 0.76rem;
+}
+
+.vt-par {
+    padding: 0.35rem 0;
+    font-size: 0.8rem;
+    color: var(--text);
+}
+
+.vt-par small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.vt-sug {
+    margin-top: 0.35rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    background: color-mix(in srgb, #10b981 9%, var(--surface));
+    font-size: 0.78rem;
+    color: var(--text);
+    line-height: 1.5;
+}
+
+.vt-sug span {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.vt-carga {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.15rem 0.5rem;
+    padding: 0.3rem 0;
+    font-size: 0.78rem;
+    color: var(--text);
+}
+
+.vt-carga-bar {
+    grid-column: 1 / -1;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--surface2);
+    overflow: hidden;
+}
+
+.vt-carga-bar i {
+    display: block;
+    height: 100%;
+    background: #10b981;
+}
+
+.vt-carga-bar i.vt-aten {
+    background: #f59e0b;
+}
+
+.vt-carga-bar i.vt-ruim {
+    background: #ef4444;
+}
+
+.vt-nota {
+    margin-top: 1rem;
+    font-size: 0.68rem;
+    line-height: 1.45;
+    color: var(--muted);
+}

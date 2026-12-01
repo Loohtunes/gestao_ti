@@ -663,3 +663,46 @@ button.infra-mapa-chip:hover {
         flex: 1;
     }
 }
+/* ── Modelos de roteador ───────────────────────────────────────────────────── */
+.infra-modelo-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--border2);
+}
+
+.infra-modelo-row:last-child {
+    border-bottom: none;
+}
+
+.infra-modelo-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.infra-modelo-info b {
+    display: block;
+    font-size: 0.88rem;
+    color: var(--text);
+}
+
+.infra-modelo-info small {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.74rem;
+    color: var(--muted);
+    line-height: 1.4;
+}
+
+.infra-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.infra-lbl-link {
+    margin-left: 0.4rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: none;
+}

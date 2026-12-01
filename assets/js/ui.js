@@ -933,7 +933,7 @@ const VERSAO_CHECAGEM_MS = 10 * 60 * 1000;  // checagem completa (57 arquivos) n
 const ARQUIVOS_BUILD = [
   // JS (sync.js fica de fora: não é usado por nenhuma página)
   'app-shell', 'auth', 'comercial', 'comunicados', 'configuracoes', 'dashboard', 'detail',
-  'firebase', 'forms', 'history', 'infra_mapa', 'infraestrutura', 'init', 'inventario', 'materials',
+  'firebase', 'forms', 'history', 'infra_mapa', 'infra_tecnica', 'infraestrutura', 'init', 'inventario', 'materials',
   'materials_new', 'menu', 'roadmap', 'rotinas', 'state', 'tickets', 'ui', 'widgets',
 ].map(n => 'assets/js/' + n + '.js').concat([
   // CSS

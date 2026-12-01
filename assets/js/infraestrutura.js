@@ -1,6 +1,6 @@
 // ===== SUBMÓDULO INFRAESTRUTURA (T.I) — Premovale =====
 // Parque de máquinas do administrativo (computadores, notebooks, impressoras,
-// roteadores e TVs). O Mapa fica em infra_mapa.js; a Vista Técnica entra na Entrega 3.
+// roteadores e TVs). O Mapa fica em infra_mapa.js; a Vista Técnica em infra_tecnica.js.
 // Padrões: modais custom (zero confirm/alert/prompt nativo), ícones Lucide inline.
 
 function toggleMenuSidebar() {
@@ -33,13 +33,17 @@ const INFRA_CATEGORIAS = [
 ];
 function _infraCat(key) { return INFRA_CATEGORIAS.find(c => c.key === key) || null; }
 
-// Catálogo de modelos de roteador (dados oficiais TP-Link, potência máx. EIRP padrão CE).
-// Novo modelo = uma linha aqui. Usado pela Vista Técnica (Entrega 3).
-const INFRA_MODELOS_REDE = [
-    { key: 'omada-eap610', nome: 'TP-Link Omada AX1800 (EAP610)', wifi: 'Wi-Fi 6', pot24: 20, pot5: 23, maxClientes: 256 },
-    { key: 'deco-m4', nome: 'TP-Link Deco M4', wifi: 'Wi-Fi 5', pot24: 20, pot5: 23, maxClientes: 100 },
+// Catálogo de modelos de roteador: coleção infra_modelos_rede (tela "Modelos de roteador").
+// A lista abaixo é o ponto de partida (gravada na 1ª abertura por um admin) e a reserva
+// enquanto o Firestore não responde. Potência máx. EIRP padrão CE (dados TP-Link).
+const INFRA_MODELOS_REDE_PADRAO = [
+    { key: 'omada-eap610', nome: 'TP-Link Omada AX1800 (EAP610)', wifi: 'Wi-Fi 6', pot24: 20, pot5: 23, larg5: 80, maxClientes: 256, clientesRec: 50 },
+    { key: 'deco-m4', nome: 'TP-Link Deco M4', wifi: 'Wi-Fi 5', pot24: 20, pot5: 23, larg5: 80, maxClientes: 100, clientesRec: 30 },
 ];
-function _infraModeloRede(key) { return INFRA_MODELOS_REDE.find(m => m.key === key) || null; }
+let _infraModelosRedeDb = null;
+let _infraModelosSemeado = false;
+function _infraModelosRede() { return (_infraModelosRedeDb && _infraModelosRedeDb.length) ? _infraModelosRedeDb : INFRA_MODELOS_REDE_PADRAO; }
+function _infraModeloRede(key) { return _infraModelosRede().find(m => m.key === key) || null; }
 
 const INFRA_CANAIS_24 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const INFRA_CANAIS_5 = [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 149, 153, 157, 161, 165];
@@ -158,6 +162,8 @@ function initInfra() {
     // Botão "Novo equipamento" só p/ quem gerencia
     const nb = document.getElementById('infra-btn-novo');
     if (nb) nb.style.display = _infraCanManage ? 'inline-flex' : 'none';
+    const mb = document.getElementById('infra-btn-modelos');
+    if (mb) mb.style.display = _infraCanManage ? 'inline-flex' : 'none';
 
     _preencherFiltrosFixos();
     _carregarSetoresInfra();
@@ -188,6 +194,23 @@ function _initInfraListeners() {
         if (_infraParqueAtivo()) renderInfraEquip();
         if (typeof onInfraEquipChange === 'function') onInfraEquipChange();
     }, err => { console.error('[infra_equipamentos]', err); showNotification('Erro ao carregar equipamentos.', 'error'); });
+    // Catálogo de modelos de roteador (sem regra publicada: segue com a lista padrão)
+    db.collection('infra_modelos_rede').onSnapshot(snap => {
+        _infraModelosRedeDb = snap.docs.map(d => ({ ...d.data(), key: d.id }))
+            .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+        if (snap.empty && _infraCanManage && !_infraModelosSemeado) {
+            _infraModelosSemeado = true;
+            const b = db.batch();
+            INFRA_MODELOS_REDE_PADRAO.forEach(m => {
+                const { key, ...dados } = m;
+                b.set(db.collection('infra_modelos_rede').doc(key), Object.assign(dados, { criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: currentUser?.username || '' }));
+            });
+            b.commit().catch(err => console.warn('[infra_modelos_rede] semente', err));
+        }
+        if (_infraParqueAtivo()) renderInfraEquip();
+        if (typeof onInfraEquipChange === 'function') onInfraEquipChange();
+        if (_infraModelosOv) _infraModelosRender();
+    }, err => console.warn('[infra_modelos_rede]', err));
 }
 
 function _infraParqueAtivo() {
@@ -389,11 +412,14 @@ function openInfraEquipForm(id) {
     if (setorAtual && !setores.some(s => s.nome === setorAtual)) setores.push({ nome: setorAtual });
     const setorOpts = '<option value="">Selecione…</option>' + setores.map(s =>
         `<option value="${_infraEsc(s.nome)}" ${s.nome === setorAtual ? 'selected' : ''}>${_infraEsc(s.nome)}</option>`).join('');
-    const modeloOpts = INFRA_MODELOS_REDE.map(m =>
-        `<option value="${m.key}" ${(e?.modeloRede || INFRA_MODELOS_REDE[0].key) === m.key ? 'selected' : ''}>${_infraEsc(m.nome)}</option>`).join('');
+    const modelos = _infraModelosRede();
+    const modeloSel = e?.modeloRede || modelos[0].key;
+    const modeloOpts = modelos.map(m =>
+        `<option value="${m.key}" ${modeloSel === m.key ? 'selected' : ''}>${_infraEsc(m.nome)}</option>`).join('')
+        + (e?.modeloRede && !_infraModeloRede(e.modeloRede) ? `<option value="${_infraEsc(e.modeloRede)}" selected>Modelo removido</option>` : '');
     const canalOpts = (lista, atual) => '<option value="">Auto</option>' + lista.map(n =>
         `<option value="${n}" ${String(atual || '') === String(n) ? 'selected' : ''}>${n}</option>`).join('');
-    const mIni = _infraModeloRede(e?.modeloRede) || INFRA_MODELOS_REDE[0];
+    const mIni = _infraModeloRede(e?.modeloRede) || modelos[0];
     const conexao = e?.conexao || 'cabo';
 
     const html = `
@@ -454,7 +480,7 @@ function openInfraEquipForm(id) {
       <div class="infra-sec" data-cats="roteador">Wi-Fi</div>
       <div class="infra-grid2" data-cats="roteador">
         <div class="infra-span2">
-          <label class="infra-lbl">Modelo do roteador</label>
+          <label class="infra-lbl">Modelo do roteador${_infraCanManage ? ' <a href="#" class="infra-lbl-link" onclick="event.preventDefault();infraModelosRedeAbrir()">Gerenciar</a>' : ''}</label>
           <select id="infra-f-modrede" class="infra-inp" onchange="_infraModeloRedeChange()">${modeloOpts}</select>
         </div>
         <div class="infra-span2">
@@ -639,6 +665,88 @@ function askDeleteInfraEquip(id) {
 }
 
 // ── Overlay helper ─────────────────────────────────────────────────────────────
+// ── Modelos de roteador (catálogo no Firestore) ────────────────────────────────
+let _infraModelosOv = null;
+let _infraModelosClose = null;
+let _infraModeloEdit = null;    // null = lista · '' = novo · id = editando
+function infraModelosRedeAbrir() {
+    if (!_infraCanManage || _infraModelosOv) return;
+    _infraModeloEdit = null;
+    const { ov, close } = _infraOverlay('<div id="infra-modelos-box"></div>', { width: 'min(560px,94vw)' });
+    _infraModelosOv = ov;
+    _infraModelosClose = () => { close(); _infraModelosOv = null; _infraModelosClose = null; };
+    ov.addEventListener('mousedown', ev => { if (ev.target === ov) { _infraModelosOv = null; _infraModelosClose = null; } });
+    _infraModelosRender();
+}
+function _infraModelosEmUso(key) { return (_infraEquip || []).filter(e => e.categoria === 'roteador' && e.modeloRede === key).length; }
+function _infraModelosRender() {
+    const box = _infraModelosOv && _infraModelosOv.querySelector('#infra-modelos-box'); if (!box) return;
+    const lista = _infraModelosRede();
+    const salvo = !!(_infraModelosRedeDb && _infraModelosRedeDb.length);
+    if (_infraModeloEdit === null) {
+        box.innerHTML = `
+        <div class="infra-modal-head"><div class="infra-modal-title">Modelos de roteador</div><button class="infra-x" onclick="_infraModelosClose()">×</button></div>
+        <div class="infra-modal-body">
+          ${lista.map(m => {
+            const uso = _infraModelosEmUso(m.key);
+            return `<div class="infra-modelo-row">
+              <div class="infra-modelo-info"><b>${_infraEsc(m.nome)}</b>
+                <small>${_infraEsc(m.wifi || '')} · ${m.pot24} / ${m.pot5} dBm · 5 GHz ${m.larg5 || 80} MHz · ${m.clientesRec || '—'} clientes recomendados · ${uso} em uso</small></div>
+              ${salvo ? `<button class="infra-icon-btn" title="Editar" onclick="_infraModeloForm('${m.key}')">${_infraPencil(14)}</button>
+              <button class="infra-icon-btn danger" title="${uso ? 'Em uso' : 'Excluir'}" ${uso ? 'disabled' : ''} onclick="_infraModeloExcluir('${m.key}')">${_infraTrash(14)}</button>` : ''}
+            </div>`;
+        }).join('')}
+          ${salvo ? '' : '<div class="infra-confirm-msg">Gravando o catálogo no Firestore…</div>'}
+        </div>
+        <div class="infra-modal-foot"><button class="btn-secondary" onclick="_infraModelosClose()">Fechar</button><button class="btn-primary" ${salvo ? '' : 'disabled'} onclick="_infraModeloForm('')">Novo modelo</button></div>`;
+        return;
+    }
+    const m = _infraModeloEdit ? (_infraModeloRede(_infraModeloEdit) || {}) : { wifi: 'Wi-Fi 6', pot24: 20, pot5: 23, larg5: 80, maxClientes: 100, clientesRec: 30 };
+    const op = (lista, atual) => lista.map(v => `<option value="${v}" ${String(atual) === String(v) ? 'selected' : ''}>${v}</option>`).join('');
+    box.innerHTML = `
+    <div class="infra-modal-head"><div class="infra-modal-title">${_infraModeloEdit ? 'Editar modelo' : 'Novo modelo'}</div><button class="infra-x" onclick="_infraModeloEdit=null;_infraModelosRender()">×</button></div>
+    <div class="infra-modal-body infra-form"><div class="infra-grid2">
+      <div class="infra-span2"><label class="infra-lbl">Nome</label><input id="im-nome" class="infra-inp" type="text" maxlength="80" placeholder="Ex.: TP-Link Omada EAP650" value="${_infraEsc(m.nome || '')}"></div>
+      <div><label class="infra-lbl">Padrão</label><select id="im-wifi" class="infra-inp">${op(['Wi-Fi 4', 'Wi-Fi 5', 'Wi-Fi 6', 'Wi-Fi 6E', 'Wi-Fi 7'], m.wifi)}</select></div>
+      <div><label class="infra-lbl">Largura 5 GHz <span class="infra-lbl-opt">(MHz)</span></label><select id="im-larg" class="infra-inp">${op([20, 40, 80, 160], m.larg5 || 80)}</select></div>
+      <div><label class="infra-lbl">Potência 2.4 GHz <span class="infra-lbl-opt">(dBm)</span></label><input id="im-p24" class="infra-inp infra-mono" type="number" min="1" max="30" step="1" value="${m.pot24 ?? 20}"></div>
+      <div><label class="infra-lbl">Potência 5 GHz <span class="infra-lbl-opt">(dBm)</span></label><input id="im-p5" class="infra-inp infra-mono" type="number" min="1" max="30" step="1" value="${m.pot5 ?? 23}"></div>
+      <div><label class="infra-lbl">Clientes máx. <span class="infra-lbl-opt">(fabricante)</span></label><input id="im-max" class="infra-inp infra-mono" type="number" min="1" max="2000" step="1" value="${m.maxClientes ?? 100}"></div>
+      <div><label class="infra-lbl">Clientes recomendados</label><input id="im-rec" class="infra-inp infra-mono" type="number" min="1" max="500" step="1" value="${m.clientesRec ?? 30}"></div>
+    </div></div>
+    <div class="infra-modal-foot"><button class="btn-secondary" onclick="_infraModeloEdit=null;_infraModelosRender()">Voltar</button><button class="btn-primary" onclick="_infraModeloSalvar()">Salvar</button></div>`;
+    setTimeout(() => box.querySelector('#im-nome')?.focus(), 30);
+}
+function _infraModeloForm(key) { _infraModeloEdit = key; _infraModelosRender(); }
+async function _infraModeloSalvar() {
+    const box = _infraModelosOv; if (!box) return;
+    const v = id => (box.querySelector('#' + id)?.value || '').trim();
+    const n = id => parseInt(v(id), 10);
+    const dados = { nome: v('im-nome'), wifi: v('im-wifi'), larg5: n('im-larg'), pot24: n('im-p24'), pot5: n('im-p5'), maxClientes: n('im-max'), clientesRec: n('im-rec') };
+    if (!dados.nome) { showNotification('Informe o nome.', 'error'); return; }
+    if (!(dados.pot24 >= 1 && dados.pot24 <= 30) || !(dados.pot5 >= 1 && dados.pot5 <= 30)) { showNotification('Potência entre 1 e 30 dBm.', 'error'); return; }
+    if (!(dados.maxClientes >= 1) || !(dados.clientesRec >= 1)) { showNotification('Informe os clientes.', 'error'); return; }
+    if (_infraModelosRede().some(m => m.key !== _infraModeloEdit && (m.nome || '').toLowerCase() === dados.nome.toLowerCase())) { showNotification('Já existe um modelo com esse nome.', 'error'); return; }
+    try {
+        if (_infraModeloEdit) {
+            await db.collection('infra_modelos_rede').doc(_infraModeloEdit).update(Object.assign(dados, { atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: currentUser?.username || '' }));
+        } else {
+            await db.collection('infra_modelos_rede').add(Object.assign(dados, { criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: currentUser?.username || '' }));
+        }
+        showNotification('Modelo salvo! ✅', 'success');
+        _infraModeloEdit = null; _infraModelosRender();
+    } catch (err) { console.error('[infra_modelos_rede]', err); showNotification('Erro ao salvar. Verifique as regras do Firestore.', 'error'); }
+}
+function _infraModeloExcluir(key) {
+    if (_infraModelosEmUso(key)) return;
+    const m = _infraModeloRede(key);
+    _infraConfirm('Excluir modelo?', `"${m?.nome || 'Este modelo'}" sai do catálogo.`, { ok: 'Excluir', danger: true }).then(async ok => {
+        if (!ok) return;
+        try { await db.collection('infra_modelos_rede').doc(key).delete(); showNotification('Modelo excluído.', 'success'); }
+        catch (err) { console.error('[infra_modelos_rede]', err); showNotification('Erro ao excluir.', 'error'); }
+    });
+}
+
 function _infraOverlay(html, opts) {
     opts = opts || {};
     const ov = document.createElement('div');

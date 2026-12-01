@@ -87,6 +87,12 @@ service cloud.firestore {
     match /infra_andares/{doc}/historico/{h} {
       allow read, write: if true;
     }
+    match /infra_modelos_rede/{doc} {
+      allow read, write: if true;
+    }
+    match /infra_medicoes/{doc} {
+      allow read, write: if true;
+    }
     // ── Bloquear qualquer outra coleção não listada ──
     match /{document=**} {
       allow read, write: if false;
