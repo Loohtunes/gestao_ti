@@ -10,14 +10,15 @@ const INFRA_PLANTAS = [
     { key: '2-pavimento', nome: '2º Pavimento' },
 ];
 const INFRA_MATERIAIS = [
-    { key: 'alvenaria', label: 'Alvenaria' },
-    { key: 'concreto', label: 'Concreto' },
-    { key: 'drywall', label: 'Drywall' },
-    { key: 'divisoria', label: 'Divisória' },
-    { key: 'vidro', label: 'Vidro' },
-    { key: 'madeira', label: 'Porta de madeira' },
-    { key: 'metal', label: 'Metal' },
+    { key: 'alvenaria', label: 'Alvenaria', esp: 0.15 },
+    { key: 'concreto', label: 'Concreto', esp: 0.20 },
+    { key: 'drywall', label: 'Drywall', esp: 0.10 },
+    { key: 'divisoria', label: 'Divis\u00f3ria', esp: 0.05 },
+    { key: 'vidro', label: 'Vidro', esp: 0.04 },
+    { key: 'madeira', label: 'Porta de madeira', esp: 0.04 },
+    { key: 'metal', label: 'Metal', esp: 0.05 },
 ];
+function _mpMaterial(k) { return INFRA_MATERIAIS.find(m => m.key === k) || INFRA_MATERIAIS[0]; }
 const INFRA_MOVEIS_LIB = [
     { key: 'lib:mesa', label: 'Mesa reta', w: 1.2, h: 0.6, d: 'M-0.6 -0.3L0.6 -0.3L0.6 0.3L-0.6 0.3Z' },
     { key: 'lib:mesa-l', label: 'Mesa em L', w: 1.5, h: 1.5, d: 'M-0.75 -0.75L0.75 -0.75L0.75 -0.15L-0.15 -0.15L-0.15 0.75L-0.75 0.75Z' },
@@ -68,6 +69,10 @@ let _mpCarregado = false;
 let _mpBusca = '';
 let _mpSpace = false;
 let _mpUltClique = null;
+let _mpParedeTipo = 'alvenaria';  // tipo usado nas próximas paredes desenhadas
+let _mpParedeEsp = 0.15;
+let _mpGhostOp = 0.45;           // transparência do andar de referência (Alinhar)
+const _mpMigrando = new Set();
 let _mpCam = (() => {
     const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true };
     try { return Object.assign(def, JSON.parse(localStorage.getItem('infra-mapa-camadas') || '{}')); } catch (e) { return def; }
@@ -163,7 +168,8 @@ function infraMapaAbrir() {
             _mpCarregado = true;
             _mpAtualizarTudo();
             const faltam = [...new Set(_mpAndares.map(a => a.planta).filter(k => k && !_mpPlantaCache[k]))];
-            if (faltam.length) Promise.all(faltam.map(k => _mpCarregarPlanta(k).catch(() => null))).then(() => { _mpView = null; _mpAtualizarTudo(); });
+            if (faltam.length) Promise.all(faltam.map(k => _mpCarregarPlanta(k).catch(() => null))).then(() => { _mpView = null; _mpAtualizarTudo(); _mpAtualizarPlantas(); });
+            else _mpAtualizarPlantas();
             if (_mpFocoPend) { const id = _mpFocoPend; _mpFocoPend = null; infraMapaFocar(id); }
         }, err => { console.error('[infra_andares]', err); showNotification('Erro ao carregar o mapa. Verifique as regras do Firestore.', 'error'); });
         window.addEventListener('resize', () => { if (_mpVisivel()) _mpRender(); });
@@ -215,6 +221,7 @@ function _mpMontarEstrutura() {
     <div class="mp-body">
       <div class="mp-canvas" id="mp-canvas">
         <svg id="mp-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+          <defs><filter id="mp-roxo" color-interpolation-filters="sRGB"><feFlood flood-color="#8b5cf6"/><feComposite in2="SourceAlpha" operator="in"/></filter></defs>
           <g id="mp-content"></g>
         </svg>
         <div class="mp-zoom">
@@ -293,14 +300,15 @@ function _mpHint() {
     const h = document.getElementById('mp-hint'); if (!h) return;
     const t = {
         sel: 'Clique para selecionar · Shift soma · arraste no vazio para selecionar vários · R gira 90°',
-        parede: 'Clique no início e no fim · Shift trava reto · Esc ou botão direito encerra',
+        parede: () => `${_mpMaterial(_mpParedeTipo).label} \u00b7 ${Math.round(_mpParedeEsp * 100)} cm \u00b7 clique no in\u00edcio e no fim \u00b7 Shift trava reto \u00b7 Esc encerra`,
         sala: 'Clique nos cantos · duplo clique ou clique no 1º ponto fecha',
         movel: 'Escolha o móvel no painel e clique no mapa',
         equip: 'Arraste da lista ou escolha e clique no mapa',
         escala: _mpTmp && _mpTmp.a ? 'Clique no segundo ponto da medida' : 'Clique no primeiro ponto de uma medida conhecida',
-        alinhar: !_mpRefId ? 'Escolha o andar de referência no painel' : (_mpTmp && _mpTmp.a ? 'Clique no mesmo ponto no andar de referência (contorno tracejado)' : 'Clique num ponto deste andar (ex.: canto da escada)'),
+        alinhar: !_mpRefId ? 'Escolha o andar de refer\u00eancia no painel' : 'Arraste a planta roxa at\u00e9 encaixar \u00b7 setas: 5 cm \u00b7 Shift+setas: 50 cm',
     };
-    h.textContent = _mpEdit ? (t[_mpTool] || '') : 'Arraste para mover · roda do mouse para zoom · clique num equipamento para ver os dados';
+    const tt = t[_mpTool];
+    h.textContent = _mpEdit ? (typeof tt === 'function' ? tt() : (tt || '')) : 'Arraste para mover · roda do mouse para zoom · clique num equipamento para ver os dados';
 }
 
 // ── Painel lateral ───────────────────────────────────────────────────────────
@@ -383,6 +391,14 @@ function _mpIrEquip(id) {
 
 function _mpPainelSel() {
     const a = _mpDraft;
+    if (_mpTool === 'parede') {
+        return `<div class="mp-sec">Tipo de parede</div><div class="mp-tipos">` + INFRA_MATERIAIS.map(m =>
+            `<button type="button" class="mp-tipo ${_mpParedeTipo === m.key ? 'on' : ''}" onclick="_mpEscolherTipoParede('${m.key}')">
+              <i class="mp-mat-${m.key}"></i><span>${m.label}</span><small>${Math.round(m.esp * 100)} cm</small></button>`).join('') +
+            `</div><label class="infra-lbl">Espessura (cm)</label>
+            <input class="infra-inp infra-mono" type="number" min="1" max="100" step="1" value="${Math.round(_mpParedeEsp * 100)}" onchange="_mpEspParede(this.value)">
+            <div class="mp-dica">Clique no in\u00edcio e no fim de cada parede. Para trocar o tipo de uma parede pronta, use Selecionar e clique nela.</div>`;
+    }
     if (_mpTool === 'movel') {
         return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
             `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
@@ -391,10 +407,18 @@ function _mpPainelSel() {
     }
     if (_mpTool === 'alinhar') {
         const outros = _mpAndares.filter(x => x.id !== a.id);
-        return `<div class="mp-sec">Andar de referência</div>
+        const off = a.offset || { x: 0, y: 0 };
+        return `<div class="mp-sec">Andar de refer\u00eancia</div>
           <select class="infra-inp" onchange="_mpSetRef(this.value)"><option value="">Nenhum</option>${outros.map(o => `<option value="${o.id}" ${_mpRefId === o.id ? 'selected' : ''}>${_infraEsc(o.nome)}</option>`).join('')}</select>
-          <div class="mp-dica">As paredes do andar de referência aparecem tracejadas. Clique num ponto deste andar e depois no mesmo ponto do tracejado.</div>
-          <div class="mp-kv"><span>Deslocamento</span><b>${_mpR((a.offset || {}).x || 0, 2)} ; ${_mpR((a.offset || {}).y || 0, 2)} m</b></div>`;
+          <label class="infra-lbl">Transpar\u00eancia</label>
+          <input type="range" min="0.1" max="0.9" step="0.05" value="${_mpGhostOp}" oninput="_mpGhostOp=parseFloat(this.value);_mpRender()" style="width:100%;accent-color:#8b5cf6;">
+          <div class="mp-sec">Deslocamento deste andar (m)</div>
+          <div class="infra-grid2">
+            <div><label class="infra-lbl">X</label><input class="infra-inp infra-mono" type="number" step="0.05" value="${_mpR(off.x || 0, 2)}" onchange="_mpSetOffset('x', this.value)"></div>
+            <div><label class="infra-lbl">Y</label><input class="infra-inp infra-mono" type="number" step="0.05" value="${_mpR(off.y || 0, 2)}" onchange="_mpSetOffset('y', this.value)"></div>
+          </div>
+          <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpZerarOffset()">Zerar</button></div>
+          <div class="mp-dica">A planta do andar de refer\u00eancia aparece em roxo. Arraste com o mouse at\u00e9 encaixar (escadas e pilares ajudam). Setas fazem o ajuste fino: 5 cm, ou 50 cm com Shift.</div>`;
     }
     if (!_mpSel.length) return `<div class="mp-vazio">Nada selecionado.</div><div class="mp-dica">Atalhos: Delete exclui \u00b7 Ctrl+D duplica \u00b7 Ctrl+G agrupa \u00b7 R gira 90\u00b0 · Ctrl+Z desfaz · Espaço + arrastar move a vista</div>`;
     if (_mpSel.length > 1) {
@@ -470,13 +494,17 @@ function _mpRender() {
 
     if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img"/>`; }
 
-    // Andar de referência (fantasma) — só na ferramenta Alinhar
+    // Andar de referência (planta inteira em roxo) — só na ferramenta Alinhar
     if (_mpEdit && _mpTool === 'alinhar' && _mpRefId) {
         const ref = _mpAndares.find(x => x.id === _mpRefId);
         if (ref) {
             const ro = ref.offset || { x: 0, y: 0 }, to = a.offset || { x: 0, y: 0 };
             const dx = (ro.x || 0) - (to.x || 0), dy = (ro.y || 0) - (to.y || 0);
-            h += `<g class="mp-ghost" transform="translate(${dx} ${dy})">` + (ref.paredes || []).map(w => `<line x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}"/>`).join('') + `</g>`;
+            const ri = _mpImg(ref);
+            h += `<g class="mp-ghost" transform="translate(${dx} ${dy})" opacity="${_mpGhostOp}">` +
+                (ref.imagem ? `<image href="${_infraEsc(ri.href)}" x="0" y="0" width="${ri.w}" height="${ri.h}" preserveAspectRatio="none" filter="url(#mp-roxo)"/>` : '') +
+                (ref.paredes || []).map(w => `<line x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}"/>`).join('') +
+                `<rect x="0" y="0" width="${ri.w}" height="${ri.h}" class="mp-ghost-box"/></g>`;
         }
     }
 
@@ -538,7 +566,7 @@ function _mpRender() {
     const T = _mpTmp || {};
     if (_mpEdit && _mpTool === 'parede' && T.a && T.cursor) {
         const L = _mpDist(T.a, T.cursor);
-        h += `<line class="mp-prev" x1="${T.a.x}" y1="${T.a.y}" x2="${T.cursor.x}" y2="${T.cursor.y}" stroke-width="${Math.max(0.12, 2 * s)}"/>
+        h += `<line class="mp-prev mp-mat-${_mpParedeTipo}" x1="${T.a.x}" y1="${T.a.y}" x2="${T.cursor.x}" y2="${T.cursor.y}" stroke-width="${Math.max(_mpParedeEsp, 2 * s)}"/>
           <text class="mp-medida" x="${(T.a.x + T.cursor.x) / 2}" y="${(T.a.y + T.cursor.y) / 2 - 8 * s}" font-size="${12 * s}">${_mpR(L, 2)} m</text>`;
     }
     if (_mpEdit && _mpTool === 'sala' && T.pts && T.pts.length) {
@@ -546,10 +574,10 @@ function _mpRender() {
         h += `<polyline class="mp-prev-sala" points="${pts.map(p => p.join(',')).join(' ')}" stroke-width="${2 * s}"/>`;
         h += T.pts.map((p, i) => `<circle class="mp-handle ${i === 0 ? 'rot' : ''}" cx="${p[0]}" cy="${p[1]}" r="${4 * s}"/>`).join('');
     }
-    if (_mpEdit && (_mpTool === 'escala' || _mpTool === 'alinhar') && T.a) {
+    if (_mpEdit && _mpTool === 'escala' && T.a) {
         const b = T.cursor || T.a;
         h += `<line class="mp-prev-med" x1="${T.a.x}" y1="${T.a.y}" x2="${b.x}" y2="${b.y}" stroke-width="${2 * s}"/><circle class="mp-handle" cx="${T.a.x}" cy="${T.a.y}" r="${5 * s}"/>`;
-        if (_mpTool === 'escala') h += `<text class="mp-medida" x="${(T.a.x + b.x) / 2}" y="${(T.a.y + b.y) / 2 - 8 * s}" font-size="${12 * s}">${_mpR(_mpDist(T.a, b), 2)} m</text>`;
+        h += `<text class="mp-medida" x="${(T.a.x + b.x) / 2}" y="${(T.a.y + b.y) / 2 - 8 * s}" font-size="${12 * s}">${_mpR(_mpDist(T.a, b), 2)} m</text>`;
     }
     if (_mpEdit && (_mpTool === 'movel' || (_mpTool === 'equip' && _mpEqPlace)) && T.cursor) {
         if (_mpTool === 'movel') { const md = _mpModelo(a, _mpLib); h += `<path class="mp-movel mp-fantasma" transform="translate(${T.cursor.x} ${T.cursor.y})" d="${md.d}" vector-effect="non-scaling-stroke"/>`; }
@@ -622,7 +650,7 @@ function _mpDown(ev) {
         if (!T.a) { T.a = q; }
         else if (_mpDist(T.a, q) > 0.05) {
             _mpPushUndo();
-            _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: T.esp || 0.15, mat: T.mat || 'alvenaria' });
+            _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpParedeEsp, mat: _mpParedeTipo });
             T.a = q; _mpMarcarSujo();
         }
         _mpRender(); return;
@@ -648,16 +676,10 @@ function _mpDown(ev) {
         return;
     }
     if (_mpTool === 'alinhar') {
-        if (!_mpRefId) { showNotification('Escolha o andar de referência.', 'warn'); return; }
-        const q = { x: _mpR(p.x), y: _mpR(p.y) };
-        if (!T.a) { T.a = q; _mpHint(); _mpRender(); }
-        else {
-            _mpPushUndo();
-            const off = _mpDraft.offset || { x: 0, y: 0 };
-            _mpDraft.offset = { x: _mpR((off.x || 0) + q.x - T.a.x), y: _mpR((off.y || 0) + q.y - T.a.y) };
-            _mpTmp = null; _mpMarcarSujo(); _mpHint(); _mpRender(); _mpRenderPainel();
-            showNotification('Andar alinhado. Confira o tracejado. ✅', 'success');
-        }
+        if (!_mpRefId) { showNotification('Escolha o andar de refer\u00eancia.', 'warn'); return; }
+        const off = _mpDraft.offset || { x: 0, y: 0 };
+        _mpDrag = { mode: 'ghost', p0: p, off0: { x: off.x || 0, y: off.y || 0 }, undo: false };
+        _mpSvg().setPointerCapture(ev.pointerId);
         return;
     }
 
@@ -698,15 +720,23 @@ function _mpMove(ev) {
     }
     const p = _mpPt(ev);
     if (!D) {
-        if (_mpEdit && ['parede', 'sala', 'movel', 'equip', 'escala', 'alinhar'].includes(_mpTool)) {
+        if (_mpEdit && ['parede', 'sala', 'movel', 'equip', 'escala'].includes(_mpTool)) {
             const T = _mpTmp || (_mpTmp = {});
             const de = T.a || (T.pts && T.pts.length ? { x: T.pts[T.pts.length - 1][0], y: T.pts[T.pts.length - 1][1] } : null);
-            T.cursor = (_mpTool === 'movel' || _mpTool === 'equip' || _mpTool === 'alinhar') ? { x: _mpSnapV(p.x), y: _mpSnapV(p.y) } : _mpSnap(p, de, ev);
+            T.cursor = (_mpTool === 'movel' || _mpTool === 'equip') ? { x: _mpSnapV(p.x), y: _mpSnapV(p.y) } : _mpSnap(p, de, ev);
             _mpRender();
         }
         return;
     }
     if (D.mode === 'band') { D.cur = p; _mpRender(); return; }
+    if (D.mode === 'ghost') {
+        // arrastar a referência = deslocar este andar no sentido oposto
+        if (!D.undo) { _mpPushUndo(); D.undo = true; }
+        let dx = p.x - D.p0.x, dy = p.y - D.p0.y;
+        if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        _mpDraft.offset = { x: _mpR(D.off0.x - dx, 2), y: _mpR(D.off0.y - dy, 2) };
+        _mpMarcarSujo(); _mpRender(); return;
+    }
     if (!D.undo) { _mpPushUndo(); D.undo = true; }
     if (D.mode === 'move') {
         let dx = p.x - D.p0.x, dy = p.y - D.p0.y;
@@ -745,7 +775,7 @@ function _mpUp(ev) {
         _mpSel = D.add ? _mpSel.concat(novos.filter(n => !_mpSel.some(s => s.k === n.k && s.id === n.id))) : novos;
         _mpRenderPainel();
     }
-    if (D.undo) _mpRenderPainel();
+    if (D.undo || D.mode === 'ghost') _mpRenderPainel();
     _mpRender();
 }
 
@@ -804,22 +834,37 @@ function _mpKey(ev) {
     if ((ev.ctrlKey || ev.metaKey) && k === 'd') { ev.preventDefault(); _mpDuplicar(); return; }
     if ((ev.ctrlKey || ev.metaKey) && k === 'g') { ev.preventDefault(); ev.shiftKey ? _mpDesagrupar() : _mpAgrupar(); return; }
     if (k === 'escape') { _mpEncerrarFerramenta(); return; }
+    if (_mpTool === 'alinhar' && _mpRefId && k.startsWith('arrow')) {
+        ev.preventDefault();
+        const st = ev.shiftKey ? 0.5 : 0.05;
+        const d = { arrowleft: [-st, 0], arrowright: [st, 0], arrowup: [0, -st], arrowdown: [0, st] }[k];
+        if (d) { _mpPushUndo(); const o = _mpDraft.offset || { x: 0, y: 0 }; _mpDraft.offset = { x: _mpR((o.x || 0) - d[0], 2), y: _mpR((o.y || 0) - d[1], 2) }; _mpMarcarSujo(); _mpRenderPainel(); _mpRender(); }
+        return;
+    }
     if ((k === 'delete' || k === 'backspace') && _mpSel.length) { ev.preventDefault(); _mpExcluirSel(); return; }
     if (k === 'r' && _mpSel.length) { _mpGirarSel(ev.shiftKey ? -90 : 90); return; }
     if (k === 'enter' && _mpTool === 'sala' && _mpTmp && _mpTmp.pts && _mpTmp.pts.length >= 3) { _mpFecharSala(); return; }
 }
 
 // ── Ações de edição ──────────────────────────────────────────────────────────
+function _mpEscolherTipoParede(k) { _mpParedeTipo = k; _mpParedeEsp = _mpMaterial(k).esp; _mpRenderPainel(); _mpHint(); _mpRender(); }
+function _mpEspParede(v) { const n = parseFloat(v); if (n > 0) _mpParedeEsp = _mpR(n / 100, 3); _mpRenderPainel(); _mpHint(); }
 function _mpSetTool(t) {
     _mpTool = t; _mpTmp = null;
     if (t !== 'equip') _mpEqPlace = null;
     if (t === 'equip') _mpTab = 'equip';
-    else if (['movel', 'alinhar', 'sel'].includes(t)) _mpTab = 'sel';
+    else if (['movel', 'alinhar', 'sel', 'parede'].includes(t)) _mpTab = 'sel';
     if (t !== 'sel') _mpSel = [];
     if (t === 'alinhar' && !_mpRefId) { const o = _mpAndares.find(x => x.id !== _mpAndarId); if (o) _mpRefId = o.id; }
     _mpRenderTools(); _mpRenderPainel(); _mpRender();
 }
 function _mpSetRef(id) { _mpRefId = id || ''; _mpTmp = null; _mpHint(); _mpRender(); }
+function _mpSetOffset(eixo, v) {
+    const n = parseFloat(v); if (isNaN(n)) return;
+    _mpPushUndo(); const o = Object.assign({ x: 0, y: 0 }, _mpDraft.offset || {}); o[eixo] = _mpR(n, 2);
+    _mpDraft.offset = o; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+function _mpZerarOffset() { _mpPushUndo(); _mpDraft.offset = { x: 0, y: 0 }; _mpMarcarSujo(); _mpRenderPainel(); _mpRender(); }
 
 function _mpSetProp(campo, v) {
     if (!_mpSel.length) return;
@@ -828,7 +873,7 @@ function _mpSetProp(campo, v) {
     _mpSel.forEach(s => {
         if (s.k === 'parede') {
             const w = a.paredes.find(x => x.id === s.id); if (!w) return;
-            if (campo === 'mat' && v) w.mat = v;
+            if (campo === 'mat' && v) { w.mat = v; w.esp = _mpMaterial(v).esp; }
             if (campo === 'esp') { const n = parseFloat(v); if (n > 0) w.esp = _mpR(n, 3); }
         } else if (s.k === 'sala') {
             const sl = a.salas.find(x => x.id === s.id); if (!sl) return;
@@ -841,7 +886,6 @@ function _mpSetProp(campo, v) {
             if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: ((parseFloat(v) || 0) % 360 + 360) % 360 });
         }
     });
-    if (_mpTool === 'parede' && campo === 'mat') { _mpTmp = _mpTmp || {}; _mpTmp.mat = v; }
     _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
 }
 
@@ -1101,11 +1145,33 @@ async function _mpCarregarPlanta(key) {
 }
 function _mpDadosDaPlanta(key, j) {
     return {
-        planta: key, imagem: 'img/plantas/' + key + '.png',
+        planta: key, imagem: 'img/plantas/' + key + '.png', versaoPlanta: j.versao || 1,
         largura: j.largura, altura: j.altura, pxPorMetro: j.pxPorMetro,
         paredes: _mpClone(j.paredes || []), moveis: _mpClone(j.moveis || []), modelos: _mpClone(j.modelos || {}),
     };
 }
+// Andares criados com uma versão antiga da planta são atualizados uma vez, automaticamente:
+// saem as paredes da importação antiga ("p<número>") e os móveis voltam a ser os da planta.
+// Paredes desenhadas à mão, salas e equipamentos continuam.
+function _mpAtualizarPlantas() {
+    if (!_infraCanManage) return;
+    _mpAndares.forEach(a => {
+        const j = a.planta ? _mpPlantaCache[a.planta] : null;
+        if (!j || (a.versaoPlanta || 1) >= (j.versao || 1) || _mpMigrando.has(a.id)) return;
+        if (_mpEdit && _mpDraft && _mpDraft.id === a.id) return;
+        _mpMigrando.add(a.id);
+        const d = _mpDadosDaPlanta(a.planta, j);
+        const manuais = (a.paredes || []).filter(w => !/^p\d+$/.test(w.id));
+        db.collection('infra_andares').doc(a.id).update({
+            paredes: manuais, moveis: d.moveis, modelos: d.modelos,
+            largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem, escalaImg: 1,
+            versaoPlanta: j.versao || 1, rev: (a.rev || 0) + 1,
+            atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: currentUser?.username || '',
+        }).then(() => showNotification(`${a.nome}: planta atualizada (m\u00f3veis inteiros, sem paredes autom\u00e1ticas). \u2705`, 'success'))
+            .catch(err => { console.error('[atualizar planta]', err); _mpMigrando.delete(a.id); });
+    });
+}
+
 async function _mpCriarAndar(nome, plantaKey, importar, ordem) {
     let base = { planta: '', imagem: '', largura: 30, altura: 20, pxPorMetro: 0, paredes: [], moveis: [], modelos: {} };
     if (plantaKey) {
@@ -1208,7 +1274,7 @@ function _mpAndarForm() {
                     _mpPushUndo();
                     // paredes da importação antiga têm id "p<número>"; as desenhadas à mão, não
                     const manuais = (a.paredes || []).filter(w => !/^p\d+$/.test(w.id));
-                    Object.assign(a, { paredes: manuais, moveis: d.moveis, modelos: d.modelos, largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem, escalaImg: 1 });
+                    Object.assign(a, { paredes: manuais, moveis: d.moveis, modelos: d.modelos, largura: d.largura, altura: d.altura, pxPorMetro: d.pxPorMetro, imagem: d.imagem, escalaImg: 1, versaoPlanta: d.versaoPlanta });
                     _mpSel = []; _mpMarcarSujo(); close(); _mpAtualizarTudo();
                 } catch (err) { console.error('[reimportar]', err); showNotification('Erro ao ler a planta.', 'error'); }
             });

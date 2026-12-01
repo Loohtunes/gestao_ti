@@ -188,9 +188,12 @@
 #mp-svg.mp-editando[data-tool="sala"],
 #mp-svg.mp-editando[data-tool="movel"],
 #mp-svg.mp-editando[data-tool="equip"],
-#mp-svg.mp-editando[data-tool="escala"],
-#mp-svg.mp-editando[data-tool="alinhar"] {
+#mp-svg.mp-editando[data-tool="escala"] {
     cursor: crosshair;
+}
+
+#mp-svg.mp-editando[data-tool="alinhar"] {
+    cursor: move;
 }
 
 .mp-zoom {
@@ -423,6 +426,18 @@ html.dark-mode .mp-movel {
     stroke-dasharray: 4 3;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
+}
+
+.mp-ghost {
+    pointer-events: none;
+}
+
+.mp-ghost-box {
+    fill: none;
+    stroke: #8b5cf6;
+    stroke-width: 2px;
+    stroke-dasharray: 8 5;
+    vector-effect: non-scaling-stroke;
 }
 
 .mp-ghost line {
@@ -695,6 +710,46 @@ html.dark-mode .mp-movel {
 
 .mp-lib-it.on {
     color: var(--accent);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+/* Tipos de parede */
+.mp-tipos {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.mp-tipo {
+    display: grid;
+    grid-template-columns: 28px 1fr auto;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--border2);
+    background: var(--surface2);
+    color: var(--text);
+    border-radius: 9px;
+    font-family: var(--font-display);
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.mp-tipo i {
+    height: 6px;
+    border-radius: 3px;
+}
+
+.mp-tipo small {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--muted);
+}
+
+.mp-tipo.on {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }

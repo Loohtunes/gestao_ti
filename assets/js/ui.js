@@ -914,17 +914,22 @@ function nomeModulo(m) { return m === 'ti' ? 'T.I' : m === 'comercial' ? 'Comerc
 /* ══════════════════════════════════════════════════════════════════════════
    VERSÃO DO SISTEMA — splash de atualização + "Gestão · vX.Y.Z" na navbar
    ──────────────────────────────────────────────────────────────────────────
-   • Impressão digital = ETags (ou Last-Modified) dos arquivos. Lidos com
-     HEAD + force-cache → o que ESTE navegador está rodando; com HEAD +
-     no-store → o que está no servidor agora. Diferentes = houve deploy.
+   • Impressão digital = hash SHA-256 do CONTEÚDO de cada arquivo. Não usa
+     ETag: no GitHub Pages a ETag carrega a hora da publicação, que varia 1 s
+     entre os servidores da CDN para o mesmo arquivo (subia versão sem deploy).
+     force-cache → o que ESTE navegador está rodando; no-store → o servidor.
    • Splash: compara JS + CSS + HTML da página atual (rodando × servidor).
    • Número: Firestore config/versao = { versao: "x.y.z", buildId }. O primeiro
      Super Admin que acessa após um deploy (impressão global ≠ buildId) sobe o
-     patch (1.1.0 → 1.1.1) numa transação — uma vez por deploy. Para marcar um
-     marco (1.2.0, 2.0.0), edite o campo versao à mão no console.
+     patch (1.1.0 → 1.1.1) numa transação. Mudanças até 15 min depois de uma
+     subida (CDN ainda propagando) só atualizam o buildId: 1 deploy = 1 versão.
+     A checagem completa roda no máx. 1x a cada 10 min por navegador.
+     Para marcar um marco (1.2.0, 2.0.0), edite o campo versao no console.
    >>> Arquivo novo no sistema? Inclua em ARQUIVOS_BUILD abaixo.
    ══════════════════════════════════════════════════════════════════════════ */
 const VERSAO_INICIAL = '1.1.0';
+const VERSAO_JANELA_MS = 15 * 60 * 1000;    // mudanças após uma subida contam como o mesmo deploy
+const VERSAO_CHECAGEM_MS = 10 * 60 * 1000;  // checagem completa (57 arquivos) no máx. 1x / 10 min
 const ARQUIVOS_BUILD = [
   // JS (sync.js fica de fora: não é usado por nenhuma página)
   'app-shell', 'auth', 'comercial', 'comunicados', 'configuracoes', 'dashboard', 'detail',
@@ -968,12 +973,23 @@ function _arquivosDaPagina() {
   return Array.from(new Set(urls)).sort();
 }
 
-// ETag (ou Last-Modified) de uma URL. modo 'cache' = o que está rodando; 'servidor' = atual
-async function _etagDe(url, modo) {
+// Hash curto do conteúdo (SHA-256; sem crypto.subtle, cai para FNV-1a)
+async function _hashConteudo(buf) {
+  if (window.crypto && crypto.subtle) {
+    const h = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(h)).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 0x811c9dc5; const b = new Uint8Array(buf);
+  for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+  return 'f' + h.toString(16).padStart(8, '0');
+}
+
+// Hash do conteúdo de uma URL. modo 'cache' = o que está rodando; 'servidor' = atual
+async function _hashDe(url, modo) {
   try {
-    const r = await fetch(url, { method: 'HEAD', cache: modo === 'servidor' ? 'no-store' : 'force-cache' });
+    const r = await fetch(url, { cache: modo === 'servidor' ? 'no-store' : 'force-cache' });
     if (!r.ok) return 'x' + r.status;
-    return r.headers.get('etag') || r.headers.get('last-modified') || 'sem-tag';
+    return await _hashConteudo(await r.arrayBuffer());
   } catch (e) {
     return null;
   }
@@ -981,7 +997,7 @@ async function _etagDe(url, modo) {
 
 async function _impressao(urls, modo) {
   if (!urls.length) return null;
-  const tags = await Promise.all(urls.map(u => _etagDe(u, modo)));
+  const tags = await Promise.all(urls.map(u => _hashDe(u, modo)));
   if (tags.some(t => t === null)) return null; // falha de rede: não decide nada
   return tags.join('|');
 }
@@ -1003,7 +1019,10 @@ async function _iniciarMonitorVersao() {
   _buildRodando = await _impressao(_arquivosDaPagina(), 'cache');
 
   // Super Admin publica a versão quando detecta um deploy (transação: 1 incremento por deploy)
-  if (user.isSuperAdmin) {
+  let ultChecagem = 0;
+  try { ultChecagem = parseInt(localStorage.getItem('versao-checagem') || '0', 10) || 0; } catch (e) { }
+  if (user.isSuperAdmin && Date.now() - ultChecagem >= VERSAO_CHECAGEM_MS) {
+    try { localStorage.setItem('versao-checagem', String(Date.now())); } catch (e) { }
     const global = await _impressao(ARQUIVOS_BUILD.map(a => new URL(a, location.href).href), 'servidor');
     if (global) {
       const ref = db.collection('config').doc('versao');
@@ -1012,9 +1031,16 @@ async function _iniciarMonitorVersao() {
           const snap = await tx.get(ref);
           const d = snap.exists ? (snap.data() || {}) : null;
           if (d && d.buildId === global) return;
+          // CDN ainda propagando o último deploy: só acompanha o buildId, sem subir o número
+          const ultSubida = d && d.publicadoEm ? Date.parse(d.publicadoEm) || 0 : 0;
+          if (d && d.impressao === 'conteudo' && Date.now() - ultSubida < VERSAO_JANELA_MS) {
+            tx.update(ref, { buildId: global });
+            return;
+          }
           tx.set(ref, {
             versao: d ? _bumpPatch(d.versao) : VERSAO_INICIAL,
             buildId: global,
+            impressao: 'conteudo',
             publicadoPor: user.username || '',
             publicadoEm: new Date().toISOString(),
           });
