@@ -2,7 +2,7 @@
 
 > Plataforma interna da Premovale · foco atual: módulo T.I.
 > Prod: `ti.premovale.com.br` (`chamados-p`) · Dev: `chamados-dev-1650a`
-> Última revisão: 30/11/2026
+> Última revisão: 02/12/2026
 
 ## Em andamento
 
@@ -52,8 +52,11 @@
 - [x] Editor de paredes, salas, móveis e equipamentos
 - [x] Alinhamento entre andares
 - [ ] Regras do Firestore (`infra_andares`) em dev e prod
-- [ ] Validação no ambiente de teste
+- [x] Validação no ambiente de teste
 - [x] Agrupar e desagrupar móveis
+- [x] Redimensionar e espelhar móveis; novas peças (Reuleaux, estação dupla, mesa em U…)
+- [x] Portas com tipo e estado (aberta/fechada)
+- [x] Estante com piso (4,35 × 0,85 m, mezanino de madeira)
 
 ### Infraestrutura — Vista Técnica
 > Mapa de calor dos roteadores e áreas críticas
@@ -65,6 +68,22 @@
 - [x] Relatório de áreas críticas, interferência e carga
 - [x] Catálogo de modelos de roteador no Firestore (`infra_modelos_rede`)
 - [ ] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`) em prod
+- [x] Validação no ambiente de teste
+
+### Infraestrutura — CFTV no mapa (piloto ADM)
+> Câmeras do administrativo com campo de visão e status do relatório diário
+- Fonte única: cadastro da Rotinas (`rotinas_config/cameras`), ligado pelo `camId`
+- Escopo: DVR 1 (ADM, 32 câmeras) + 3 do DVR 3 (Seg. do Trabalho, Almoxarifado interno e frente)
+- Câmeras Intelbras VIP: abertura e alcance por câmera, com padrão por lente
+- Status do último `rotinas_cftv`: ativo, inativo, intermitente e não instalado
+- Posições por ambiente (ids novos da Rotinas mudam entre dev e prod)
+- Móveis altos tapam a visão (estante com piso), para achar os pontos cegos
+- [ ] Modo próprio "CFTV" ao lado de Planta e Vista Técnica
+- [ ] Ferramenta Câmera no editor (posição, direção, abertura e alcance)
+- [ ] Cone colorido pelo status e aviso de relatório antigo
+- [ ] Cone recortado pelas paredes e móveis altos (vidro e porta aberta não bloqueiam)
+- [ ] Painel com contadores, lista por DVR e câmeras sem posição
+- [ ] Fase 2: áreas cegas por sala e histórico de status
 - [ ] Validação no ambiente de teste
 
 ### Dívida técnica

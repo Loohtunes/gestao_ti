@@ -41,6 +41,7 @@ const INFRA_MOVEIS_LIB = [
     { key: 'lib:mesa-u', label: 'Mesa em U', w: 2.4, h: 1.8, d: 'M-1.2 -0.9L1.2 -0.9L1.2 0.9L0.6 0.9L0.6 -0.3L-0.6 -0.3L-0.6 0.9L-1.2 0.9Z' },
     { key: 'lib:gaveteiro', label: 'Gaveteiro', w: 0.4, h: 0.5, d: 'M-0.2 -0.25L0.2 -0.25L0.2 0.25L-0.2 0.25Z M-0.2 -0.08L0.2 -0.08 M-0.2 0.08L0.2 0.08' },
     { key: 'lib:sofa', label: 'Sof\u00e1', w: 1.8, h: 0.8, d: 'M-0.9 -0.4L0.9 -0.4L0.9 0.4L-0.9 0.4Z M-0.9 -0.15L0.9 -0.15 M-0.72 -0.15L-0.72 0.4 M0.72 -0.15L0.72 0.4' },
+    { key: 'lib:estante-piso', label: 'Estante com piso', w: 4.35, h: 0.85, bloqueiaVisao: true, d: 'M-2.175 -0.425L2.175 -0.425L2.175 0.425L-2.175 0.425Z M-2.175 0.125L-1.875 0.425 M-2.175 -0.175L-1.575 0.425 M-2.125 -0.425L-1.275 0.425 M-1.825 -0.425L-0.975 0.425 M-1.525 -0.425L-0.675 0.425 M-1.225 -0.425L-0.375 0.425 M-0.925 -0.425L-0.075 0.425 M-0.625 -0.425L0.225 0.425 M-0.325 -0.425L0.525 0.425 M-0.025 -0.425L0.825 0.425 M0.275 -0.425L1.125 0.425 M0.575 -0.425L1.425 0.425 M0.875 -0.425L1.725 0.425 M1.175 -0.425L2.025 0.425 M1.475 -0.425L2.175 0.275 M1.775 -0.425L2.175 -0.025 M2.075 -0.425L2.175 -0.325' },
     { key: 'lib:bancada', label: 'Bancada', w: 2, h: 0.6, d: 'M-1 -0.3L1 -0.3L1 0.3L-1 0.3Z M-1 -0.22L1 -0.22' },
     { key: 'lib:redonda-p', label: 'Mesa redonda pequena', w: 0.8, h: 0.8, d: 'M0 -0.4C0.2209 -0.4 0.4 -0.2209 0.4 0C0.4 0.2209 0.2209 0.4 0 0.4C-0.2209 0.4 -0.4 0.2209 -0.4 0C-0.4 -0.2209 -0.2209 -0.4 0 -0.4Z' },
 ];
@@ -107,6 +108,12 @@ function _mpAndar() { return _mpEdit ? _mpDraft : _mpAndarSalvo(); }
 function _mpModelo(a, m) {
     if (m && m.startsWith('lib:')) return INFRA_MOVEIS_LIB.find(x => x.key === m) || INFRA_MOVEIS_LIB[0];
     return (a.modelos || {})[m] || null;
+}
+// Móvel alto que tapa a visão das câmeras (ex.: estante com piso); em grupo, vale se alguma peça tapar
+function _mpMovelBloqueiaVisao(a, m) {
+    const md = _mpModelo(a, m); if (!md) return false;
+    if (md.bloqueiaVisao) return true;
+    return Array.isArray(md.partes) && md.partes.some(p => _mpMovelBloqueiaVisao(a, p.m));
 }
 function _mpEqPos(e) { return Object.prototype.hasOwnProperty.call(_mpEqPend, e.id) ? _mpEqPend[e.id] : (e.pos || null); }
 function _mpImg(a) {
@@ -1251,6 +1258,7 @@ function _mpDesagrupar() {
                 const dd = _mpPathTransform(_mpPathTransform(base.d, p.rot || 0, 0, 0, p.sx || 1, p.sy || 1), 0, 0, 0, gx, gy);
                 const bb = _mpPathBBox(dd);
                 a.modelos[bid] = { d: dd, w: _mpR(bb.x1 - bb.x0, 2), h: _mpR(bb.y1 - bb.y0, 2) };
+                if (_mpMovelBloqueiaVisao(a, p.m)) a.modelos[bid].bloqueiaVisao = true;
                 n.m = bid; n.rot = g.rot || 0;
             }
             a.moveis.push(n); novos.push({ k: 'movel', id: n.id });
