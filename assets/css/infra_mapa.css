@@ -1231,3 +1231,118 @@ html.dark-mode .mp-movel {
     line-height: 1.45;
     color: var(--muted);
 }
+/* ── CFTV ──────────────────────────────────────────────────────────────────── */
+.cf-cone {
+    fill: var(--cf);
+    fill-opacity: 0.16;
+    stroke: var(--cf);
+    stroke-opacity: 0.55;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.cf-cone.sel {
+    fill-opacity: 0.26;
+    stroke-opacity: 0.95;
+}
+
+.cf-cam {
+    cursor: pointer;
+}
+
+.cf-cam .cf-cam-base {
+    fill: var(--cf);
+    stroke: #fff;
+    stroke-width: 2.5;
+}
+
+.cf-cam.sel .cf-cam-base {
+    stroke: var(--accent);
+    stroke-width: 4;
+}
+
+.cf-cam .cf-cam-dir {
+    stroke: var(--cf);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+}
+
+.cf-cam text {
+    fill: var(--text);
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-linejoin: round;
+}
+
+.cf-row.dis {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.cf-row.dis:hover {
+    background: transparent;
+}
+
+.cf-rel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 10px;
+    background: color-mix(in srgb, #16a34a 9%, var(--surface));
+    border: 1px solid color-mix(in srgb, #16a34a 30%, var(--border2));
+    font-size: 0.8rem;
+    color: var(--text);
+}
+
+.cf-rel small {
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.cf-rel span {
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #b45309;
+}
+
+.cf-rel.velho {
+    background: color-mix(in srgb, #f59e0b 10%, var(--surface));
+    border-color: color-mix(in srgb, #f59e0b 40%, var(--border2));
+}
+
+.cf-cont {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.8rem;
+    margin: 0.7rem 0 0.2rem;
+    font-size: 0.76rem;
+    color: var(--text);
+}
+
+.cf-cont span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.cf-cont i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--cf);
+}
+
+.cf-aviso {
+    margin-top: 0.4rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 7px;
+    background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #b45309;
+}

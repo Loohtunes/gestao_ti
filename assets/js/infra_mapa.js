@@ -51,6 +51,7 @@ const MP_TOOLS = [
     { key: 'sala', label: 'Sala', ico: '<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><rect width="10" height="8" x="7" y="8" rx="1"/>' },
     { key: 'movel', label: 'Móvel', ico: '<path d="M3 10h18M5 10v10M19 10v10M7 10V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4"/>' },
     { key: 'equip', label: 'Equipamento', ico: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>' },
+    { key: 'camera', label: 'Câmera', ico: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>' },
     { key: 'escala', label: 'Escala', ico: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>' },
     { key: 'alinhar', label: 'Alinhar andar', ico: '<path d="M12 2v20M2 12h20"/><path d="m15 5-3-3-3 3M15 19l-3 3-3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>' },
 ];
@@ -87,13 +88,13 @@ let _mpBusca = '';
 let _mpSpace = false;
 let _mpUltClique = null;
 let _mpPortaPrevInv = false;      // mouse sobre "Inverter lado": prévia do lado oposto
-let _mpModo = 'planta';           // 'planta' | 'tecnica' (Vista Técnica, infra_tecnica.js)
+let _mpModo = 'planta';           // 'planta' | 'tecnica' | 'cftv' (Vista Técnica, infra_tecnica.js)
 let _mpParedeTipo = 'alvenaria';  // tipo usado nas próximas paredes desenhadas
 let _mpParedeEsp = 0.15;
 let _mpGhostOp = 0.45;           // transparência do andar de referência (Alinhar)
 const _mpMigrando = new Set();
 let _mpCam = (() => {
-    const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true };
+    const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true, cameras: true };
     try { return Object.assign(def, JSON.parse(localStorage.getItem('infra-mapa-camadas') || '{}')); } catch (e) { return def; }
 })();
 
@@ -299,6 +300,7 @@ function _mpMontarEstrutura() {
       <div class="mp-modo">
         <button type="button" id="mp-modo-planta" class="on" onclick="_mpSetModo('planta')">Planta</button>
         <button type="button" id="mp-modo-tec" onclick="_mpSetModo('tecnica')">Vista Técnica</button>
+        <button type="button" id="mp-modo-cftv" onclick="_mpSetModo('cftv')">CFTV</button>
       </div>
       <div class="mp-top-r" id="mp-top-r"></div>
     </div>
@@ -356,21 +358,28 @@ function _mpAtualizarTudo() {
 
 function _mpSetModo(m) {
     if (m === _mpModo || typeof _vtEntrar !== 'function') return;
-    if (m === 'tecnica' && _mpEdit) return;
+    if (m !== 'planta' && _mpEdit) return;
     const troca = () => {
+        const ant = _mpModo;
         _mpModo = m; _mpFecharPop();
-        if (m === 'tecnica') { _mpTab = 'vt'; _vtEntrar(); } else { _vtSair(); _mpTab = 'busca'; }
+        if (ant === 'tecnica') _vtSair();
+        if (m === 'tecnica') { _mpTab = 'vt'; _vtEntrar(); }
+        else if (m === 'cftv') { _mpTab = 'cf'; _cfEntrar(); }
+        else _mpTab = 'busca';
         _mpAtualizarTudo();
     };
-    if (m === 'planta' && _vtSimSujo()) {
+    if (_mpModo === 'tecnica' && _vtSimSujo()) {
         _infraConfirm('Sair da simulação?', 'As posições e canais simulados serão perdidos.', { ok: 'Descartar', danger: true }).then(ok => { if (ok) troca(); });
     } else troca();
 }
 function _mpRenderTopo() {
-    const bp = document.getElementById('mp-modo-planta'), bt = document.getElementById('mp-modo-tec');
+    const bp = document.getElementById('mp-modo-planta'), bt = document.getElementById('mp-modo-tec'), bc = document.getElementById('mp-modo-cftv');
     if (bp && bt) {
         bp.classList.toggle('on', _mpModo === 'planta'); bt.classList.toggle('on', _mpModo === 'tecnica');
-        bt.disabled = _mpEdit || !_mpAndar(); bt.title = _mpEdit ? 'Salve ou cancele a edição' : '';
+        [bt, bc].forEach(b => { if (b) { b.disabled = _mpEdit || !_mpAndar(); b.title = _mpEdit ? 'Salve ou cancele a edição' : ''; } });
+        if (bc) bc.classList.toggle('on', _mpModo === 'cftv');
+        // editando a partir do CFTV: o editor fica em "Planta" visualmente
+        if (_mpEdit) { bp.classList.add('on'); bt.classList.remove('on'); if (bc) bc.classList.remove('on'); }
     }
     const box = document.getElementById('mp-andares'); if (!box) return;
     box.innerHTML = _mpAndares.map(a =>
@@ -406,11 +415,13 @@ function _mpHint() {
         sala: 'Clique nos cantos · duplo clique ou clique no 1º ponto fecha',
         movel: 'Escolha o móvel no painel e clique no mapa',
         equip: 'Arraste da lista ou escolha e clique no mapa',
+        camera: () => _cfPlace ? 'Clique no mapa para posicionar a câmera \u00b7 Esc cancela' : 'Escolha a câmera na lista',
         escala: _mpTmp && _mpTmp.a ? 'Clique no segundo ponto da medida' : 'Clique no primeiro ponto de uma medida conhecida',
         alinhar: !_mpRefId ? 'Escolha o andar de refer\u00eancia no painel' : 'Arraste a planta roxa at\u00e9 encaixar \u00b7 setas: 5 cm \u00b7 Shift+setas: 50 cm',
     };
     const tt = t[_mpTool];
     if (!_mpEdit && _mpModo === 'tecnica') { h.textContent = _vtHint(); return; }
+    if (!_mpEdit && _mpModo === 'cftv') { h.textContent = 'Clique numa câmera para ver os dados · arraste para mover · roda do mouse para zoom'; return; }
     h.textContent = _mpEdit ? (typeof tt === 'function' ? tt() : (tt || '')) : 'Arraste para mover · roda do mouse para zoom · clique num equipamento para ver os dados';
 }
 
@@ -420,12 +431,15 @@ function _mpRenderPainel() {
     const a = _mpAndar();
     if (!a) { side.innerHTML = ''; return; }
     const tec = !_mpEdit && _mpModo === 'tecnica';
+    const cftv = !_mpEdit && _mpModo === 'cftv';
     const tabs = _mpEdit
         ? [['sel', 'Seleção'], ['equip', 'Equipamentos'], ['cam', 'Camadas']]
-        : (tec ? [['vt', 'Sinal'], ['rel', 'Relatório'], ['cam', 'Camadas']] : [['busca', 'Equipamentos'], ['cam', 'Camadas']]);
+        : (tec ? [['vt', 'Sinal'], ['rel', 'Relatório'], ['cam', 'Camadas']]
+            : (cftv ? [['cf', 'Câmeras'], ['cam', 'Camadas']] : [['busca', 'Equipamentos'], ['cam', 'Camadas']]));
     if (!tabs.some(t => t[0] === _mpTab)) _mpTab = tabs[0][0];
     let corpo = '';
     if (tec && _mpTab !== 'cam') corpo = _vtPainel(_mpTab);
+    else if (cftv && _mpTab === 'cf') corpo = _cfPainel();
     else if (_mpTab === 'cam') corpo = _mpPainelCamadas();
     else if (_mpTab === 'equip' || _mpTab === 'busca') corpo = _mpPainelEquip();
     else corpo = _mpPainelSel();
@@ -478,7 +492,7 @@ function _mpPainelCamadas() {
         + INFRA_PORTAS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key} mp-tipo-porta"></i>Porta ${m.label.toLowerCase()}</span>`).join('');
     const a = _mpAndar();
     return `<div class="mp-sec">Mostrar</div>
-      ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}
+      ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}${(_mpEdit || _mpModo === 'cftv') ? item('cameras', 'Câmeras') : ''}
       <div class="mp-sec">Materiais das paredes</div><div class="mp-legs">${leg}</div>
       <div class="mp-sec">Andar</div>
       <div class="mp-kv"><span>Tamanho</span><b>${_mpR(a.largura || 0, 1)} × ${_mpR(a.altura || 0, 1)} m</b></div>
@@ -549,6 +563,7 @@ function _mpPainelSel() {
             <input class="infra-inp infra-mono" type="number" min="1" max="100" step="1" value="${Math.round(_mpParedeEsp * 100)}" onchange="_mpEspParede(this.value)">
             <div class="mp-dica">Clique no in\u00edcio e no fim de cada parede. Para trocar o tipo de uma parede pronta, use Selecionar e clique nela.</div>`);
     }
+    if (_mpTool === 'camera') return _cfPainelFerramenta();
     if (_mpTool === 'movel') {
         return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
             `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
@@ -633,6 +648,7 @@ function _mpPainelSel() {
           ${grupo ? `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDesagrupar()" title="Ctrl+Shift+G">Desagrupar</button></div>` : ''}
           <div class="mp-dica">Para juntar pe\u00e7as soltas: selecione todas (arraste uma caixa) e use Agrupar (Ctrl+G).</div>`;
     }
+    if (s.k === 'camera') return _cfPainelSel(a, s.id);
     if (s.k === 'equip') {
         const e = (_infraEquip || []).find(x => x.id === s.id); if (!e) return '';
         const c = _infraCat(e.categoria); const p = _mpEqPos(e) || {};
@@ -748,10 +764,14 @@ function _mpRender() {
         }).join('');
     }
 
+    // Câmeras: no editor e no modo CFTV
+    if ((_mpEdit || _mpModo === 'cftv') && _mpCam.cameras && typeof _cfCamada === 'function') h += _cfCamada(a, s);
+
     // Alças da seleção
     if (_mpEdit && _mpTool === 'sel' && _mpSel.length === 1) {
         const it = _mpSel[0];
-        if (it.k === 'parede') {
+        if (it.k === 'camera') h += _cfAlcas(a, s, it.id);
+        else if (it.k === 'parede') {
             const w = a.paredes.find(x => x.id === it.id);
             if (w) h += [1, 2].map(i => `<circle class="mp-handle" data-k="h-end" data-i="${i}" cx="${w['x' + i]}" cy="${w['y' + i]}" r="${6 * s}"/>`).join('');
         } else if (it.k === 'movel' || it.k === 'equip') {
@@ -796,6 +816,7 @@ function _mpRender() {
         if (_mpTool === 'movel') { const md = _mpModelo(a, _mpLib); h += `<path class="mp-movel mp-fantasma" transform="translate(${T.cursor.x} ${T.cursor.y})" d="${md.d}" vector-effect="non-scaling-stroke"/>`; }
         else h += `<circle class="mp-fantasma-eq" cx="${T.cursor.x}" cy="${T.cursor.y}" r="${_mpEqRaioPx(s) * s}"/>`;
     }
+    if (_mpEdit && _mpTool === 'camera' && _cfPlace && T.cursor) h += `<circle class="mp-fantasma-eq" cx="${T.cursor.x}" cy="${T.cursor.y}" r="${Math.max(7, Math.min(16, 0.22 / s)) * s}"/>`;
     if (_mpDrag && _mpDrag.mode === 'band' && _mpDrag.cur) {
         const b0 = _mpDrag.p0, b1 = _mpDrag.cur;
         h += `<rect class="mp-band" x="${Math.min(b0.x, b1.x)}" y="${Math.min(b0.y, b1.y)}" width="${Math.abs(b1.x - b0.x)}" height="${Math.abs(b1.y - b0.y)}" stroke-width="${s}"/>`;
@@ -850,7 +871,7 @@ function _mpDown(ev) {
     // Pan: botão do meio, Espaço+arrastar ou fora da edição
     if (ev.button === 1 || _mpSpace || (!_mpEdit && ev.button === 0)) {
         const alvo = _mpAlvo(ev);
-        if (!_mpEdit && alvo && alvo.k === 'equip') { _mpDrag = { mode: 'click-eq', id: alvo.id, sx: ev.clientX, sy: ev.clientY }; return; }
+        if (!_mpEdit && alvo && (alvo.k === 'equip' || alvo.k === 'camera')) { _mpDrag = { mode: 'click-eq', id: alvo.id, k: alvo.k, sx: ev.clientX, sy: ev.clientY }; return; }
         _mpDrag = { mode: 'pan', sx: ev.clientX, sy: ev.clientY, v: Object.assign({}, _mpView), m: _mpPxM() };
         _mpSvg().setPointerCapture(ev.pointerId); return;
     }
@@ -885,6 +906,11 @@ function _mpDown(ev) {
         T.pts = T.pts || [];
         if (T.pts.length >= 3 && Math.hypot(q.x - T.pts[0][0], q.y - T.pts[0][1]) < 10 * _mpPxM()) { _mpFecharSala(); return; }
         T.pts.push([q.x, q.y]); _mpRender(); return;
+    }
+    if (_mpTool === 'camera') {
+        const ja = _mpAlvo(ev);
+        if (ja && ja.k === 'camera') { _mpTool = 'sel'; _mpTmp = null; _cfPlace = null; _mpRenderTools(); }   // segue para "Selecionar"
+        else { if (_cfPlace) _cfColocar(_cfPlace, { x: _mpSnapV(p.x), y: _mpSnapV(p.y) }); return; }
     }
     if (_mpTool === 'movel' || _mpTool === 'equip') {
         const ja = _mpAlvo(ev);
@@ -929,7 +955,9 @@ function _mpDown(ev) {
     } else if (alvo && alvo.k === 'h-rot') {
         const it = _mpSel[0];
         _mpDrag = { mode: 'rot', it, undo: false };
-    } else if (alvo && ['parede', 'sala', 'movel', 'equip'].includes(alvo.k)) {
+    } else if (alvo && alvo.k === 'h-alc') {
+        _mpDrag = { mode: 'alc', c: (_mpDraft.cameras || []).find(x => x.camId === _mpSel[0].id), undo: false };
+    } else if (alvo && ['parede', 'sala', 'movel', 'equip', 'camera'].includes(alvo.k)) {
         const ja = _mpSel.some(x => x.k === alvo.k && x.id === alvo.id);
         if (ev.shiftKey) { _mpSel = ja ? _mpSel.filter(x => !(x.k === alvo.k && x.id === alvo.id)) : _mpSel.concat([{ k: alvo.k, id: alvo.id }]); }
         else if (!ja) _mpSel = [{ k: alvo.k, id: alvo.id }];
@@ -963,10 +991,10 @@ function _mpMove(ev) {
     }
     const p = _mpPt(ev);
     if (!D) {
-        if (_mpEdit && ['parede', 'sala', 'movel', 'equip', 'escala'].includes(_mpTool)) {
+        if (_mpEdit && ['parede', 'sala', 'movel', 'equip', 'escala', 'camera'].includes(_mpTool)) {
             const T = _mpTmp || (_mpTmp = {});
             const de = T.a || (T.pts && T.pts.length ? { x: T.pts[T.pts.length - 1][0], y: T.pts[T.pts.length - 1][1] } : null);
-            T.cursor = (_mpTool === 'movel' || _mpTool === 'equip') ? { x: _mpSnapV(p.x), y: _mpSnapV(p.y) } : _mpSnap(p, de, ev);
+            T.cursor = (_mpTool === 'movel' || _mpTool === 'equip' || _mpTool === 'camera') ? { x: _mpSnapV(p.x), y: _mpSnapV(p.y) } : _mpSnap(p, de, ev);
             _mpRender();
         }
         return;
@@ -1010,6 +1038,16 @@ function _mpMove(ev) {
         const ncy = D.uy ? ay + D.uy * H / 2 : 0;
         D.m.x = _mpR(D.cx + ncx * c - ncy * sn); D.m.y = _mpR(D.cy + ncx * sn + ncy * c);
         D.m.sx = _mpR(D.sgx * W / D.mw, 4); D.m.sy = _mpR(D.sgy * H / D.mh, 4);
+    } else if (D.mode === 'alc') {
+        if (!D.c) return;
+        const t = (D.c.dir || 0) * Math.PI / 180;
+        const d = (p.x - D.c.x) * Math.sin(t) - (p.y - D.c.y) * Math.cos(t);
+        D.c.alc = Math.max(1, Math.min(50, Math.round(d * 2) / 2)); D.c.lente = 'outra';
+    } else if (D.mode === 'rot' && D.it.k === 'camera') {
+        const c = (_mpDraft.cameras || []).find(x => x.camId === D.it.id); if (!c) return;
+        let ang = Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI + 90;
+        const passo = ev.shiftKey ? 45 : 5;
+        c.dir = ((Math.round(ang / passo) * passo) % 360 + 360) % 360;
     } else if (D.mode === 'rot') {
         const it = D.it;
         const o = it.k === 'movel' ? _mpDraft.moveis.find(x => x.id === it.id) : _mpEqPos((_infraEquip || []).find(x => x.id === it.id));
@@ -1026,7 +1064,7 @@ function _mpUp(ev) {
     const D = _mpDrag; _mpDrag = null;
     try { _mpSvg().releasePointerCapture(ev.pointerId); } catch (e) { }
     if (!D) return;
-    if (D.mode === 'click-eq') { _mpAbrirPop(D.id, ev); return; }
+    if (D.mode === 'click-eq') { if (D.k === 'camera') _cfPop(D.id, ev); else _mpAbrirPop(D.id, ev); return; }
     if (D.mode === 'vt-click') { _vtClique(D.alvo, D.p, ev); return; }
     if (D.mode === 'vt-mover') { _vtSoltar(D.id); return; }
     if (D.mode === 'band' && D.cur) {
@@ -1037,6 +1075,7 @@ function _mpUp(ev) {
         if (_mpCam.moveis) a.moveis.forEach(m => { if (den(m.x, m.y)) novos.push({ k: 'movel', id: m.id }); });
         if (_mpCam.salas) a.salas.forEach(s => { if (s.pts.every(q => den(q[0], q[1]))) novos.push({ k: 'sala', id: s.id }); });
         if (_mpCam.equip) _mpEquipDoAndar(a.id).forEach(e => { const q = _mpEqPos(e); if (den(q.x, q.y)) novos.push({ k: 'equip', id: e.id }); });
+        if (_mpCam.cameras) (a.cameras || []).forEach(c => { if (den(c.x, c.y)) novos.push({ k: 'camera', id: c.camId }); });
         _mpSel = D.add ? _mpSel.concat(novos.filter(n => !_mpSel.some(s => s.k === n.k && s.id === n.id))) : novos;
         _mpRenderPainel();
     }
@@ -1074,14 +1113,16 @@ function _mpSnapshotSel() {
         if (s.k === 'parede') { const w = a.paredes.find(x => x.id === s.id); return { s, w, o: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 } }; }
         if (s.k === 'sala') { const sl = a.salas.find(x => x.id === s.id); return { s, sl, o: _mpClone(sl.pts) }; }
         if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); return { s, m, o: { x: m.x, y: m.y } }; }
+        if (s.k === 'camera') { const c = (a.cameras || []).find(x => x.camId === s.id); return { s, c, o: c ? { x: c.x, y: c.y } : null }; }
         const e = (_infraEquip || []).find(x => x.id === s.id); return { s, o: Object.assign({}, _mpEqPos(e)) };
-    }).filter(x => x.w || x.sl || x.m || (x.s.k === 'equip' && x.o && x.o.andarId));
+    }).filter(x => x.w || x.sl || x.m || x.c || (x.s.k === 'equip' && x.o && x.o.andarId));
 }
 function _mpAplicarMove(orig, dx, dy) {
     orig.forEach(it => {
         if (it.w) { it.w.x1 = _mpR(it.o.x1 + dx); it.w.y1 = _mpR(it.o.y1 + dy); it.w.x2 = _mpR(it.o.x2 + dx); it.w.y2 = _mpR(it.o.y2 + dy); }
         else if (it.sl) it.sl.pts = it.o.map(q => [_mpR(q[0] + dx), _mpR(q[1] + dy)]);
         else if (it.m) { it.m.x = _mpR(it.o.x + dx); it.m.y = _mpR(it.o.y + dy); }
+        else if (it.c) { it.c.x = _mpR(it.o.x + dx, 2); it.c.y = _mpR(it.o.y + dy, 2); }
         else _mpEqPend[it.s.id] = Object.assign({}, it.o, { x: _mpR(it.o.x + dx), y: _mpR(it.o.y + dy) });
     });
 }
@@ -1093,6 +1134,7 @@ function _mpKey(ev) {
     if (['input', 'textarea', 'select'].includes(tag) || document.querySelector('.infra-overlay')) return;
     if (ev.code === 'Space') { _mpSpace = true; if (_mpEdit) ev.preventDefault(); return; }
     if (!_mpEdit && _mpModo === 'tecnica' && ev.key === 'Escape') { _vtEsc(); return; }
+    if (!_mpEdit && ev.key === 'Escape') { _mpFecharPop(); return; }
     if (!_mpEdit) return;
     const k = ev.key.toLowerCase();
     if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); ev.shiftKey ? _mpRefazer() : _mpDesfazer(); return; }
@@ -1118,8 +1160,9 @@ function _mpEspParede(v) { const n = parseFloat(v); if (n > 0) _mpParedeEsp = _m
 function _mpSetTool(t) {
     _mpTool = t; _mpTmp = null;
     if (t !== 'equip') _mpEqPlace = null;
+    if (t !== 'camera' && typeof _cfPlace !== 'undefined') _cfPlace = null;
     if (t === 'equip') _mpTab = 'equip';
-    else if (['movel', 'alinhar', 'sel', 'parede'].includes(t)) _mpTab = 'sel';
+    else if (['movel', 'alinhar', 'sel', 'parede', 'camera'].includes(t)) _mpTab = 'sel';
     if (t !== 'sel') _mpSel = [];
     if (t === 'alinhar' && !_mpRefId) { const o = _mpAndares.find(x => x.id !== _mpAndarId); if (o) _mpRefId = o.id; }
     _mpRenderTools(); _mpRenderPainel(); _mpRender();
@@ -1156,6 +1199,8 @@ function _mpSetProp(campo, v) {
             if (campo === 'profundidade' && n > 0) m.sy = _mpR(Math.sign(m.sy || 1) * n / tm.mh, 4);
             if (campo === 'espelhar') m.sx = -(m.sx || 1);
             if (campo === 'original') { m.sx = Math.sign(m.sx || 1); m.sy = 1; }
+        } else if (s.k === 'camera') {
+            const c = (a.cameras || []).find(x => x.camId === s.id); if (c) _cfSetProp(c, campo, v);
         } else if (s.k === 'equip' && campo === 'rot') {
             const e = (_infraEquip || []).find(x => x.id === s.id); const p = e && _mpEqPos(e);
             if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: ((parseFloat(v) || 0) % 360 + 360) % 360 });
@@ -1170,6 +1215,7 @@ function _mpGirarSel(graus) {
     _mpSel.forEach(s => {
         if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = (((m.rot || 0) + graus) % 360 + 360) % 360; }
         if (s.k === 'equip') { const e = (_infraEquip || []).find(x => x.id === s.id); const p = e && _mpEqPos(e); if (p) _mpEqPend[s.id] = Object.assign({}, p, { rot: (((p.rot || 0) + graus) % 360 + 360) % 360 }); }
+        if (s.k === 'camera') { const c = (a.cameras || []).find(x => x.camId === s.id); if (c) c.dir = (((c.dir || 0) + graus) % 360 + 360) % 360; }
     });
     _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
 }
@@ -1283,14 +1329,16 @@ function _mpPodarModelos(a) {
 function _mpExcluirSel() {
     if (!_mpSel.length) return;
     const n = _mpSel.length;
-    const soEquip = _mpSel.every(s => s.k === 'equip');
-    const msg = soEquip ? 'O(s) equipamento(s) sairão do mapa (o cadastro continua no Parque).' : `${n} item(ns) serão removidos do mapa. Use Ctrl+Z para desfazer.`;
-    _infraConfirm(soEquip ? 'Tirar do mapa?' : 'Excluir do mapa?', msg, { ok: soEquip ? 'Tirar' : 'Excluir', danger: true }).then(ok => {
+    const soEquip = _mpSel.every(s => s.k === 'equip'), soCam = _mpSel.every(s => s.k === 'camera');
+    const msg = soEquip ? 'O(s) equipamento(s) sairão do mapa (o cadastro continua no Parque).'
+        : (soCam ? 'A(s) câmera(s) sairão do mapa (o cadastro continua na Rotinas).' : `${n} item(ns) serão removidos do mapa. Use Ctrl+Z para desfazer.`);
+    _infraConfirm((soEquip || soCam) ? 'Tirar do mapa?' : 'Excluir do mapa?', msg, { ok: (soEquip || soCam) ? 'Tirar' : 'Excluir', danger: true }).then(ok => {
         if (!ok) return;
         _mpPushUndo();
         const a = _mpDraft;
         const ids = k => new Set(_mpSel.filter(s => s.k === k).map(s => s.id));
-        const P = ids('parede'), S = ids('sala'), M = ids('movel'), E = ids('equip');
+        const P = ids('parede'), S = ids('sala'), M = ids('movel'), E = ids('equip'), C = ids('camera');
+        a.cameras = (a.cameras || []).filter(x => !C.has(x.camId));
         a.paredes = a.paredes.filter(x => !P.has(x.id));
         a.salas = a.salas.filter(x => !S.has(x.id));
         a.moveis = a.moveis.filter(x => !M.has(x.id));
@@ -1374,8 +1422,9 @@ function _mpEntrarEdicao() {
         if (_vtSimSujo()) { showNotification('Aplique ou descarte a simulação antes de editar.', 'warn'); return; }
         _mpModo = 'planta'; _vtSair();
     }
+    if (typeof _cfIniciar === 'function') _cfIniciar();
     _mpDraft = _mpClone(a);
-    ['paredes', 'salas', 'moveis'].forEach(k => { if (!Array.isArray(_mpDraft[k])) _mpDraft[k] = []; });
+    ['paredes', 'salas', 'moveis', 'cameras'].forEach(k => { if (!Array.isArray(_mpDraft[k])) _mpDraft[k] = []; });
     if (!_mpDraft.modelos) _mpDraft.modelos = {};
     _mpBaseRev = a.rev || 0;
     _mpEdit = true; _mpEqPend = {}; _mpUndo = []; _mpRedo = []; _mpDirty = false;
@@ -1384,7 +1433,8 @@ function _mpEntrarEdicao() {
 }
 function _mpSairEdicao() {
     _mpEdit = false; _mpDraft = null; _mpEqPend = {}; _mpUndo = []; _mpRedo = []; _mpDirty = false;
-    _mpSel = []; _mpTmp = null; _mpEqPlace = null; _mpTab = 'busca';
+    _mpSel = []; _mpTmp = null; _mpEqPlace = null; _mpTab = _mpModo === 'cftv' ? 'cf' : 'busca';
+    if (typeof _cfPlace !== 'undefined') _cfPlace = null;
     _mpAtualizarTudo();
 }
 function _mpCancelarEdicao() {

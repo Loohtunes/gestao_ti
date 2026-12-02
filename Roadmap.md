@@ -74,15 +74,15 @@
 > Câmeras do administrativo com campo de visão e status do relatório diário
 - Fonte única: cadastro da Rotinas (`rotinas_config/cameras`), ligado pelo `camId`
 - Escopo: DVR 1 (ADM, 32 câmeras) + 3 do DVR 3 (Seg. do Trabalho, Almoxarifado interno e frente)
-- Câmeras Intelbras VIP: abertura e alcance por câmera, com padrão por lente
+- Câmeras Intelbras VIP: padrão por lente 2,8 mm (104°, 9 m) e 3,6 mm (85°, 12 m), ajustável
 - Status do último `rotinas_cftv`: ativo, inativo, intermitente e não instalado
 - Posições por ambiente (ids novos da Rotinas mudam entre dev e prod)
 - Móveis altos tapam a visão (estante com piso), para achar os pontos cegos
-- [ ] Modo próprio "CFTV" ao lado de Planta e Vista Técnica
-- [ ] Ferramenta Câmera no editor (posição, direção, abertura e alcance)
-- [ ] Cone colorido pelo status e aviso de relatório antigo
-- [ ] Cone recortado pelas paredes e móveis altos (vidro e porta aberta não bloqueiam)
-- [ ] Painel com contadores, lista por DVR e câmeras sem posição
+- [x] Modo próprio "CFTV" ao lado de Planta e Vista Técnica
+- [x] Ferramenta Câmera no editor (posição, direção, abertura e alcance)
+- [x] Cone colorido pelo status e aviso de relatório antigo
+- [x] Cone recortado pelas paredes e móveis altos (vidro e porta aberta não bloqueiam)
+- [x] Painel com contadores, lista por DVR e câmeras sem posição
 - [ ] Fase 2: áreas cegas por sala e histórico de status
 - [ ] Validação no ambiente de teste
 

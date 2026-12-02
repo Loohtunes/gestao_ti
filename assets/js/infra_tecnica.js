@@ -54,7 +54,7 @@ let _vtImgCache = { key: '' };
 function _vtGuardarPrefs() {
     try { const { banda, vista, modelo, rot, interf, med, calib } = _vt; localStorage.setItem('infra-vt', JSON.stringify({ banda, vista, modelo, rot, interf, med, calib })); } catch (e) { }
 }
-function _vtRedesenhar() { if (_mpModo === 'tecnica' && _mpVisivel()) { _mpRenderPainel(); _mpRender(); } }
+function _vtRedesenhar() { if ((_mpModo === 'tecnica' || _mpModo === 'cftv' || _mpEdit) && _mpVisivel()) { _mpRenderPainel(); _mpRender(); } }
 
 // ── Entrada / saída ──────────────────────────────────────────────────────────
 function _vtEntrar() {

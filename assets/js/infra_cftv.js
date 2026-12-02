@@ -1,0 +1,324 @@
+// ===== INFRAESTRUTURA — CFTV NO MAPA (T.I) — Premovale =====
+// Piloto do administrativo: as câmeras do cadastro da Rotinas (rotinas_config) são
+// posicionadas na planta, com o cone do campo de visão recortado por paredes, portas
+// fechadas e móveis altos, colorido pelo status do último relatório diário (rotinas_cftv).
+// O mapa só guarda a posição (infra_andares/{id}.cameras); nome, DVR e canal vêm da Rotinas.
+// Depende de infraestrutura.js, infra_mapa.js e infra_tecnica.js (grade de paredes).
+
+// Padrões por lente (fichas Intelbras VIP): abertura horizontal e alcance em que ainda
+// reconhece uma pessoa (DORI "Reconhecer").
+const CF_LENTES = [
+    { key: '2.8', label: '2,8 mm', ab: 104, alc: 9 },
+    { key: '3.6', label: '3,6 mm', ab: 85, alc: 12 },
+    { key: 'outra', label: 'Outra' },
+];
+const CF_STATUS = {
+    ATIVO: { label: 'Ativo', cor: '#16a34a' },
+    INTERMITENTE: { label: 'Intermitente', cor: '#f59e0b' },
+    INATIVO: { label: 'Inativo', cor: '#ef4444' },
+    NAO_INSTALADO: { label: 'Não instalado', cor: '#94a3b8' },
+    SEM: { label: 'Sem registro', cor: '#64748b' },
+};
+const CF_ICONE = '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>';
+const CF_PULO = 0.2;   // ignora a parede onde a câmera está fixada (m)
+
+let _cfIniciado = false;
+let _cfDvrs = [], _cfCams = [], _cfRel = null, _cfRelOk = false;
+let _cfPlace = null;      // câmera escolhida para posicionar (editor)
+let _cfBusca = '';
+let _cfTodas = false;     // lista também câmeras de fora do administrativo (rack ≠ ADM)
+let _cfFoco = null;
+const _cfGrades = {};
+const _cfCones = new Map();
+
+// ── Dados da Rotinas ─────────────────────────────────────────────────────────
+function _cfIniciar() {
+    if (_cfIniciado) return;
+    _cfIniciado = true;
+    db.collection('rotinas_config').doc('dvrs').onSnapshot(d => { _cfDvrs = d.exists ? (d.data().lista || []) : []; _cfAtualizar(); },
+        err => console.warn('[cftv dvrs]', err));
+    db.collection('rotinas_config').doc('cameras').onSnapshot(d => { _cfCams = d.exists ? (d.data().lista || []) : []; _cfAtualizar(); },
+        err => console.warn('[cftv cameras]', err));
+    db.collection('rotinas_cftv').orderBy('registradoEm', 'desc').limit(1).onSnapshot(s => {
+        _cfRel = s.docs.length ? s.docs[0].data() : null; _cfRelOk = true; _cfAtualizar();
+    }, err => { console.warn('[cftv relatório]', err); _cfRelOk = true; });
+    _mpAndares.forEach(a => _vtMascara(a.planta));
+}
+function _cfAtualizar() { if (_mpVisivel() && (_mpEdit || _mpModo === 'cftv')) { _mpRenderPainel(); _mpRender(); } }
+function _cfEntrar() { _cfIniciar(); }
+
+function _cfCad(camId) { return _cfCams.find(c => c.id === camId) || null; }
+function _cfDvr(id) { return _cfDvrs.find(d => d.id === id) || null; }
+function _cfDoAdm(c) { return String(c.rack || '').trim().toUpperCase() === 'ADM'; }
+function _cfNome(camId) { const c = _cfCad(camId); return c ? c.nome : 'Câmera removida da Rotinas'; }
+function _cfStatusDe(camId) {
+    for (const d of (_cfRel && _cfRel.dvrs) || []) {
+        for (const c of d.cameras || []) {
+            if (c.camId === camId) return { key: CF_STATUS[c.status] ? c.status : 'SEM', obs: c.obs || '', dvrObs: d.obsD || '' };
+        }
+    }
+    return { key: 'SEM', obs: '', dvrObs: '' };
+}
+// Dias desde o relatório (a Rotinas grava a data em UTC; comparamos do mesmo jeito)
+function _cfDiasRel() {
+    if (!_cfRel || !_cfRel.data) return null;
+    const hoje = new Date().toISOString().slice(0, 10);
+    return Math.max(0, Math.round((Date.parse(hoje) - Date.parse(_cfRel.data)) / 86400000));
+}
+function _cfDataRel() {
+    if (!_cfRel || !_cfRel.data) return '';
+    const [y, m, d] = _cfRel.data.split('-');
+    let hora = '';
+    try { const t = _cfRel.registradoEm && _cfRel.registradoEm.toDate ? _cfRel.registradoEm.toDate() : null; if (t) hora = ' às ' + t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { }
+    return `${d}/${m}/${y}${hora}`;
+}
+function _cfIdadeTxt(dias) { return dias === 0 ? 'hoje' : (dias === 1 ? 'de ontem' : `de ${dias} dias atrás`); }
+
+// Onde cada câmera está (andar salvo; no editor, o rascunho vale para o andar aberto)
+function _cfPosicoes() {
+    const out = {};
+    _mpAndares.forEach(a => {
+        const src = (_mpEdit && _mpDraft && _mpDraft.id === a.id) ? _mpDraft : a;
+        (src.cameras || []).forEach(c => { out[c.camId] = { andar: a, c }; });
+    });
+    return out;
+}
+
+// ── Visão: grade de obstáculos e cone ────────────────────────────────────────
+// Bloqueia: paredes (planta e desenhadas), portas fechadas e móveis altos.
+// Não bloqueia: vidro (parede ou porta) e porta aberta.
+function _cfObstaculos(a) {
+    const out = [];
+    (a.moveis || []).forEach(m => {
+        const md = _mpModelo(a, m.m); if (!md) return;
+        const r = (m.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), sx = m.sx || 1, sy = m.sy || 1;
+        if (Array.isArray(md.partes)) {
+            md.partes.forEach(p => {
+                if (!_mpMovelBloqueiaVisao(a, p.m)) return;
+                const pm = _mpModelo(a, p.m) || {};
+                const px = p.x * sx, py = p.y * sy;
+                out.push({ x: m.x + px * c - py * s, y: m.y + px * s + py * c, w: (pm.w || 1) * Math.abs((p.sx || 1) * sx), h: (pm.h || 1) * Math.abs((p.sy || 1) * sy), rot: (p.rot || 0) + (m.rot || 0) });
+            });
+        } else if (md.bloqueiaVisao) {
+            const tm = _mpTamMovel(a, m);
+            out.push({ x: m.x, y: m.y, w: tm.w, h: tm.h, rot: m.rot || 0 });
+        }
+    });
+    return out;
+}
+function _cfGrade(a) {
+    const G = _vtGrade(a); if (!G) return null;
+    const obs = _cfObstaculos(a);
+    const key = G.key + '#' + JSON.stringify(obs);
+    const c0 = _cfGrades[a.id]; if (c0 && c0.key === key) return c0;
+    const vidro = new Set([VT_CLASSES.indexOf('vidro'), VT_CLASSES.indexOf('porta-vidro')]);
+    const g = new Uint8Array(G.g.length);
+    for (let k = 0; k < g.length; k++) g[k] = (G.g[k] && !vidro.has(G.g[k])) ? 1 : 0;
+    obs.forEach(o => {
+        const r = o.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), R = Math.hypot(o.w, o.h) / 2;
+        const i0 = Math.max(0, Math.floor((o.x - R) / VT_PASSO)), i1 = Math.min(G.cols - 1, Math.floor((o.x + R) / VT_PASSO));
+        const j0 = Math.max(0, Math.floor((o.y - R) / VT_PASSO)), j1 = Math.min(G.rows - 1, Math.floor((o.y + R) / VT_PASSO));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+            const dx = (i + 0.5) * VT_PASSO - o.x, dy = (j + 0.5) * VT_PASSO - o.y;
+            if (Math.abs(dx * c + dy * s) <= o.w / 2 && Math.abs(-dx * s + dy * c) <= o.h / 2) g[j * G.cols + i] = 1;
+        }
+    });
+    return (_cfGrades[a.id] = { key, cols: G.cols, rows: G.rows, g });
+}
+// Polígono do que a câmera enxerga: raios dentro da abertura, parando no 1º obstáculo
+function _cfCone(a, c) {
+    const G = _cfGrade(a);
+    const key = (G ? G.key : 'sem-grade') + '|' + [c.x, c.y, c.dir || 0, c.ab, c.alc].join(',');
+    const hit = _cfCones.get(key); if (hit) return hit;
+    const ab = Math.max(5, Math.min(180, c.ab || 90)), alc = Math.max(0.5, c.alc || 10);
+    const n = Math.max(8, Math.ceil(ab / 0.75));
+    const pts = [[c.x, c.y]];
+    const k0 = Math.ceil(CF_PULO / VT_PASSO), kn = Math.floor(alc / VT_PASSO);
+    for (let i = 0; i <= n; i++) {
+        const t = ((c.dir || 0) - ab / 2 + ab * i / n) * Math.PI / 180;
+        const vx = Math.sin(t), vy = -Math.cos(t);
+        let d = alc;
+        if (G) {
+            for (let k = k0; k <= kn; k++) {
+                const x = c.x + vx * k * VT_PASSO, y = c.y + vy * k * VT_PASSO;
+                const gi = Math.floor(x / VT_PASSO), gj = Math.floor(y / VT_PASSO);
+                if (gi < 0 || gj < 0 || gi >= G.cols || gj >= G.rows) continue;
+                if (G.g[gj * G.cols + gi]) { d = k * VT_PASSO; break; }
+            }
+        }
+        pts.push([c.x + vx * d, c.y + vy * d]);
+    }
+    if (_cfCones.size > 400) _cfCones.clear();
+    _cfCones.set(key, pts);
+    return pts;
+}
+
+// ── Camada do mapa ───────────────────────────────────────────────────────────
+function _cfCamada(a, s) {
+    const cams = a.cameras || []; if (!cams.length) return '';
+    let cones = '', marcas = '';
+    const rpx = Math.max(7, Math.min(16, 0.22 / s)), sc = s * rpx / 12;
+    cams.forEach(c => {
+        const stt = _cfStatusDe(c.camId), st = CF_STATUS[stt.key];
+        const sel = _mpEdit && _mpSel.some(x => x.k === 'camera' && x.id === c.camId);
+        const pts = _cfCone(a, c);
+        cones += `<polygon class="cf-cone ${sel ? 'sel' : ''}" style="--cf:${st.cor}" points="${pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(' ')}" stroke-width="${1.2 * s}"/>`;
+        const foco = _cfFoco === c.camId ? '<circle r="22" class="mp-foco"/>' : '';
+        const nome = _cfNome(c.camId);
+        marcas += `<g class="cf-cam ${sel ? 'sel' : ''}" data-k="camera" data-id="${c.camId}" transform="translate(${c.x} ${c.y}) scale(${sc})" style="--cf:${st.cor}">
+          ${foco}<line class="cf-cam-dir" x1="0" y1="0" x2="${Math.sin((c.dir || 0) * Math.PI / 180) * 19}" y2="${-Math.cos((c.dir || 0) * Math.PI / 180) * 19}"/>
+          <circle class="cf-cam-base" r="12"/>
+          <g transform="translate(-7 -7) scale(0.5833)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${CF_ICONE}</g>
+          ${rpx >= 9 ? `<text y="26" font-size="10" style="stroke-width:3px">${_infraEsc(nome)}</text>` : ''}
+          <title>${_infraEsc(nome)} · ${st.label}</title></g>`;
+    });
+    return cones + marcas;
+}
+// Alças da câmera selecionada: direção (redonda) e alcance (quadrada, na ponta do cone)
+function _cfAlcas(a, s, camId) {
+    const c = (a.cameras || []).find(x => x.camId === camId); if (!c) return '';
+    const t = (c.dir || 0) * Math.PI / 180, vx = Math.sin(t), vy = -Math.cos(t);
+    const rpx = Math.max(7, Math.min(16, 0.22 / s));
+    const rr = rpx * s + 16 * s, hx = c.x + vx * rr, hy = c.y + vy * rr;
+    const ax = c.x + vx * (c.alc || 10), ay = c.y + vy * (c.alc || 10);
+    return `<line class="mp-handle-ln" x1="${c.x}" y1="${c.y}" x2="${ax}" y2="${ay}" stroke-width="${1.2 * s}" stroke-dasharray="${4 * s} ${3 * s}"/>
+      <circle class="mp-handle rot" data-k="h-rot" cx="${hx}" cy="${hy}" r="${6 * s}"/>
+      <rect class="mp-handle mp-res" data-k="h-alc" x="${ax - 5 * s}" y="${ay - 5 * s}" width="${10 * s}" height="${10 * s}"/>`;
+}
+
+// ── Editor ───────────────────────────────────────────────────────────────────
+function _cfListaCad() {
+    const b = (_cfBusca || '').toLowerCase();
+    return _cfCams.filter(c => (_cfTodas || _cfDoAdm(c)) && (!b || [c.nome, String(c.canal || '')].some(x => (x || '').toLowerCase().includes(b))));
+}
+function _cfPorDvr(lista) {
+    const g = {};
+    lista.forEach(c => { (g[c.dvrId] = g[c.dvrId] || []).push(c); });
+    return Object.keys(g).sort((x, y) => (_cfDvr(x)?.nome || x).localeCompare(_cfDvr(y)?.nome || y, 'pt-BR', { numeric: true }))
+        .map(k => ({ dvr: _cfDvr(k) || { id: k, nome: k }, cams: g[k].sort((x, y) => (x.canal || 0) - (y.canal || 0)) }));
+}
+function _cfBuscaHtml() {
+    return `<input class="infra-inp mp-busca cf-busca" type="text" placeholder="Buscar câmera ou canal…" value="${_infraEsc(_cfBusca)}" oninput="_cfBuscar(this.value)">
+      <label class="mp-chk"><input type="checkbox" ${_cfTodas ? 'checked' : ''} onchange="_cfTodas=this.checked;_mpRenderPainel()"> Mostrar câmeras de fora do ADM</label>`;
+}
+function _cfBuscar(v) {
+    _cfBusca = v || '';
+    const side = document.getElementById('mp-side');
+    const pos = side?.querySelector('.cf-busca')?.selectionStart;
+    _mpRenderPainel();
+    const inp = side?.querySelector('.cf-busca'); if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (e) { } }
+}
+function _cfPainelFerramenta() {
+    if (!_cfCams.length) return `<div class="mp-vazio">Carregando o cadastro de câmeras da Rotinas…</div>`;
+    const pos = _cfPosicoes(), a = _mpDraft;
+    const grupos = _cfPorDvr(_cfListaCad());
+    return _cfBuscaHtml() + grupos.map(gr => `<div class="mp-sec">${_infraEsc(gr.dvr.nome)}</div>` + gr.cams.map(c => {
+        const p = pos[c.id], aqui = p && p.andar.id === a.id, st = CF_STATUS[_cfStatusDe(c.id).key];
+        const onde = p ? (aqui ? 'neste andar' : _infraEsc(p.andar.nome)) : 'sem posição';
+        const acao = aqui ? `_cfSelecionar('${c.id}')` : (p ? '' : `_cfEscolher('${c.id}')`);
+        return `<div class="mp-eq-row cf-row ${_cfPlace === c.id ? 'on' : ''} ${p && !aqui ? 'dis' : ''}" style="--cat:${st.cor};" ${acao ? `onclick="${acao}"` : `title="Já está no ${onde}"`}>
+          <span class="mp-eq-ico">${_infraIco('video', 14)}</span>
+          <span class="mp-eq-nome">${_infraEsc(c.nome)}<small>canal ${c.canal || '—'} · ${onde}</small></span></div>`;
+    }).join('')).join('') + (grupos.length ? '' : '<div class="mp-vazio">Nenhuma câmera encontrada.</div>') +
+        `<div class="mp-dica">Escolha a câmera e clique no mapa. Depois, arraste a alça redonda para apontar.</div>`;
+}
+function _cfEscolher(camId) { _cfPlace = _cfPlace === camId ? null : camId; _mpHint(); _mpRenderPainel(); _mpRender(); }
+function _cfSelecionar(camId) {
+    const c = (_mpDraft.cameras || []).find(x => x.camId === camId); if (!c) return;
+    _mpTool = 'sel'; _cfPlace = null; _mpSel = [{ k: 'camera', id: camId }]; _mpTab = 'sel';
+    if (_mpView) _mpView = Object.assign({}, _mpView, { x: c.x - _mpView.w / 2, y: c.y - _mpView.h / 2 });
+    _mpRenderTools(); _mpRenderPainel(); _mpRender();
+}
+function _cfColocar(camId, p) {
+    const pos = _cfPosicoes()[camId];
+    if (pos && pos.andar.id !== _mpDraft.id) { showNotification(`Essa câmera já está no ${pos.andar.nome}.`, 'warn'); return; }
+    _mpPushUndo();
+    const L = CF_LENTES[0];
+    _mpDraft.cameras = (_mpDraft.cameras || []).filter(x => x.camId !== camId);
+    _mpDraft.cameras.push({ camId, x: _mpR(p.x, 2), y: _mpR(p.y, 2), dir: 0, lente: L.key, ab: L.ab, alc: L.alc });
+    _cfPlace = null; _mpTool = 'sel'; _mpSel = [{ k: 'camera', id: camId }]; _mpTab = 'sel';
+    _mpMarcarSujo(); _mpRenderTools(); _mpRenderPainel(); _mpRender();
+}
+function _cfPainelSel(a, camId) {
+    const c = (a.cameras || []).find(x => x.camId === camId); if (!c) return '';
+    const cad = _cfCad(camId), st = CF_STATUS[_cfStatusDe(camId).key], dvr = cad ? _cfDvr(cad.dvrId) : null;
+    return `<div class="mp-sec">Câmera</div>
+      <div class="mp-kv"><span>Nome no DVR</span><b>${_infraEsc(_cfNome(camId))}</b></div>
+      <div class="mp-kv"><span>DVR · canal</span><b>${_infraEsc(dvr ? dvr.nome : '—')} · ${cad ? cad.canal : '—'}</b></div>
+      <div class="mp-kv"><span>Status</span><b style="color:${st.cor}">${st.label}</b></div>
+      <label class="infra-lbl">Lente</label>
+      <div class="vt-seg">${CF_LENTES.map(l => `<button type="button" class="${(c.lente || 'outra') === l.key ? 'on' : ''}" onclick="_mpSetProp('lente','${l.key}')">${l.label}</button>`).join('')}</div>
+      <div class="infra-grid2">
+        <div><label class="infra-lbl">Abertura (°)</label><input class="infra-inp infra-mono" type="number" min="5" max="180" step="1" value="${c.ab}" onchange="_mpSetProp('ab', this.value)"></div>
+        <div><label class="infra-lbl">Alcance (m)</label><input class="infra-inp infra-mono" type="number" min="1" max="50" step="0.5" value="${c.alc}" onchange="_mpSetProp('alc', this.value)"></div>
+      </div>
+      <label class="infra-lbl">Direção (°)</label>
+      <input class="infra-inp infra-mono" type="number" step="5" value="${c.dir || 0}" onchange="_mpSetProp('dir', this.value)">
+      <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpExcluirSel()">Tirar do mapa</button></div>
+      <div class="mp-dica">Alça redonda aponta a câmera (Shift: de 45 em 45°); a quadrada, na ponta do cone, muda o alcance.</div>`;
+}
+// Campos da câmera em _mpSetProp
+function _cfSetProp(c, campo, v) {
+    if (campo === 'lente') {
+        const L = CF_LENTES.find(l => l.key === v); if (!L) return;
+        c.lente = L.key; if (L.ab) { c.ab = L.ab; c.alc = L.alc; }
+    } else if (campo === 'ab') { const n = parseFloat(v); if (n >= 5 && n <= 180) { c.ab = Math.round(n); c.lente = 'outra'; } }
+    else if (campo === 'alc') { const n = parseFloat(v); if (n >= 1 && n <= 50) { c.alc = _mpR(n, 1); c.lente = 'outra'; } }
+    else if (campo === 'dir' || campo === 'rot') { c.dir = (((parseFloat(v) || 0) % 360) + 360) % 360; }
+}
+
+// ── Modo CFTV: painel, foco e balão ──────────────────────────────────────────
+function _cfPainel() {
+    if (!_cfRelOk && !_cfCams.length) return '<div class="mp-vazio">Carregando o CFTV…</div>';
+    const dias = _cfDiasRel();
+    let h = _cfRel
+        ? `<div class="cf-rel ${dias > 0 ? 'velho' : ''}"><b>Relatório ${_cfIdadeTxt(dias)}</b><small>${_cfDataRel()} · ${_infraEsc(_cfRel.registradoPor || '—')}</small>${dias > 0 ? '<span>Status pode estar desatualizado</span>' : ''}</div>`
+        : `<div class="cf-rel velho"><b>Nenhum relatório de CFTV</b><span>Registre a checagem na Rotinas</span></div>`;
+    const pos = _cfPosicoes();
+    const lista = _cfListaCad();
+    const noMapa = lista.filter(c => pos[c.id]);
+    const cont = {}; noMapa.forEach(c => { const k = _cfStatusDe(c.id).key; cont[k] = (cont[k] || 0) + 1; });
+    h += `<div class="cf-cont">${Object.keys(CF_STATUS).filter(k => cont[k]).map(k => `<span style="--cf:${CF_STATUS[k].cor}"><i></i>${cont[k]} ${CF_STATUS[k].label.toLowerCase()}</span>`).join('')}</div>
+      <div class="mp-kv"><span>No mapa</span><b>${noMapa.length} de ${lista.length}</b></div>`;
+    h += _cfBuscaHtml();
+    h += _cfPorDvr(lista).map(gr => `<div class="mp-sec">${_infraEsc(gr.dvr.nome)}</div>` + gr.cams.map(c => {
+        const p = pos[c.id], stt = _cfStatusDe(c.id), st = CF_STATUS[stt.key];
+        return `<div class="mp-eq-row cf-row ${p ? '' : 'dis'}" style="--cat:${st.cor};" ${p ? `onclick="_cfIrCam('${c.id}')"` : ''}>
+          <span class="mp-eq-ico">${_infraIco('video', 14)}</span>
+          <span class="mp-eq-nome">${_infraEsc(c.nome)}<small>${st.label} · canal ${c.canal || '—'} · ${p ? _infraEsc(p.andar.nome) : 'sem posição'}</small></span></div>`;
+    }).join('')).join('');
+    if (!lista.length) h += '<div class="mp-vazio">Nenhuma câmera encontrada.</div>';
+    if (_infraCanManage) h += `<div class="mp-dica">Para posicionar: Editar mapa → Câmera.</div>`;
+    return h;
+}
+function _cfIrCam(camId) {
+    const p = _cfPosicoes()[camId]; if (!p) return;
+    if (p.andar.id !== _mpAndarId) {
+        if (_mpEdit) return;
+        _mpViewPorAndar[_mpAndarId] = _mpView; _mpAndarId = p.andar.id; _mpSel = []; _mpTmp = null;
+        _mpAtualizarTudo();
+    }
+    const w = _mpView ? Math.min(_mpView.w, 16) : 16, hh = _mpView ? w * _mpView.h / _mpView.w : 10;
+    _mpView = { x: p.c.x - w / 2, y: p.c.y - hh / 2, w, h: hh };
+    _cfFoco = camId; _mpRender();
+    setTimeout(() => { if (_cfFoco === camId) { _cfFoco = null; _mpRender(); } }, 4000);
+}
+function _cfPop(camId, ev) {
+    const pop = document.getElementById('mp-pop'), cv = document.getElementById('mp-canvas'); if (!pop || !cv) return;
+    const a = _mpAndar(); const c = a && (a.cameras || []).find(x => x.camId === camId); if (!c) return;
+    const cad = _cfCad(camId), stt = _cfStatusDe(camId), st = CF_STATUS[stt.key], dvr = cad ? _cfDvr(cad.dvrId) : null;
+    const dias = _cfDiasRel(), lente = CF_LENTES.find(l => l.key === c.lente);
+    pop.innerHTML = `<div class="mp-pop-head" style="--cat:${st.cor};"><span class="mp-eq-ico">${_infraIco('video', 15)}</span><div><b>${_infraEsc(_cfNome(camId))}</b><small>${_infraEsc(dvr ? dvr.nome : 'DVR')} · canal ${cad ? cad.canal : '—'}</small></div><button class="infra-x" onclick="_mpFecharPop()">×</button></div>
+      <div class="mp-kv"><span>Status</span><b style="color:${st.cor}">${st.label}</b></div>
+      ${cad && cad.rack ? `<div class="mp-kv"><span>Rack</span><b>${_infraEsc(cad.rack)}</b></div>` : ''}
+      ${stt.obs ? `<div class="mp-kv"><span>Obs.</span><b>${_infraEsc(stt.obs)}</b></div>` : ''}
+      ${stt.dvrObs ? `<div class="mp-kv"><span>Obs. do DVR</span><b>${_infraEsc(stt.dvrObs)}</b></div>` : ''}
+      <div class="mp-kv"><span>Visão</span><b>${lente && lente.ab ? lente.label + ' · ' : ''}${c.ab}° · ${c.alc} m</b></div>
+      <div class="mp-kv"><span>Relatório</span><b>${_cfRel ? _cfDataRel() : 'nenhum'}</b></div>
+      ${dias > 0 ? `<div class="cf-aviso">Relatório ${_cfIdadeTxt(dias)}: o status pode ter mudado.</div>` : ''}`;
+    pop.style.display = 'block';
+    const r = cv.getBoundingClientRect();
+    let x = ev ? ev.clientX - r.left + 14 : r.width / 2, y = ev ? ev.clientY - r.top + 14 : r.height / 2;
+    x = Math.min(x, r.width - pop.offsetWidth - 10); y = Math.min(y, r.height - pop.offsetHeight - 10);
+    pop.style.left = Math.max(10, x) + 'px'; pop.style.top = Math.max(10, y) + 'px';
+}
