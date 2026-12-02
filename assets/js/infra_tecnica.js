@@ -64,7 +64,7 @@ function _vtEntrar() {
             _vtRedesenhar();
         }, err => { console.warn('[infra_medicoes]', err); _vtMed = []; });
     }
-    _mpAndares.forEach(a => _vtMascara(a.planta));   // paredes de todos os andares (sinal entre andares)
+    _mpAndares.forEach(a => { if (a.usarDwg) _vtMascara(a.planta); });   // paredes do DWG só onde a chave estiver ligada
 }
 function _vtSair() { _vtPortas = {}; _vt.medir = false; _vt.colocar = ''; _vt.sim = false; _vt.antes = false; _vtSim = { pos: {}, cfg: {}, virt: [] }; }
 function _vtEsc() {
@@ -99,8 +99,23 @@ function _vtMascara(planta) {
     return false;
 }
 
+// Desenho das paredes do DWG que entram no cálculo (camada opcional, quando a chave do andar está ligada)
+const _vtMascUrl = {};
+function _vtMascaraCamada(a) {
+    const msk = _vtMascara(a.planta); if (!msk) return '';
+    let url = _vtMascUrl[a.planta];
+    if (!url) {
+        const cv = document.createElement('canvas'); cv.width = msk.w; cv.height = msk.h;
+        const ctx = cv.getContext('2d'), im = ctx.createImageData(msk.w, msk.h), d = im.data;
+        for (let k = 0; k < msk.g.length; k++) if (msk.g[k]) { d[k * 4] = 219; d[k * 4 + 1] = 39; d[k * 4 + 2] = 119; d[k * 4 + 3] = msk.g[k] === 1 ? 200 : 140; }
+        ctx.putImageData(im, 0, 0); url = _vtMascUrl[a.planta] = cv.toDataURL();
+    }
+    const im = _mpImg(a);
+    return `<image href="${url}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="vt-dwg"/>`;
+}
 function _vtGrade(a) {
-    const msk = _vtMascara(a.planta);
+    // Só a planta configurada (paredes/portas desenhadas); paredes do DWG apenas com a chave do andar ligada
+    const msk = a.usarDwg ? _vtMascara(a.planta) : null;
     if (msk === false) return null;   // ainda carregando
     const im = _mpImg(a);
     const W = im.w || a.largura || 30, H = im.h || a.altura || 20;

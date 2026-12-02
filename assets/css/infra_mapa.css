@@ -1277,6 +1277,29 @@ html.dark-mode .mp-movel {
     stroke-linejoin: round;
 }
 
+.mp-movel.alto {
+    fill: color-mix(in srgb, #475569 22%, transparent);
+    stroke: #334155;
+    stroke-width: 1.8px;
+}
+
+.vt-dwg {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.mp-handle.cf-borda {
+    fill: var(--accent);
+    stroke: #fff;
+}
+
+.mp-handle.cf-lim {
+    fill: #fff;
+    stroke: var(--accent);
+    stroke-width: 2px;
+    cursor: move;
+}
+
 .cf-row.dis {
     opacity: 0.55;
     cursor: default;

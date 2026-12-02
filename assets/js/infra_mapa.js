@@ -41,7 +41,7 @@ const INFRA_MOVEIS_LIB = [
     { key: 'lib:mesa-u', label: 'Mesa em U', w: 2.4, h: 1.8, d: 'M-1.2 -0.9L1.2 -0.9L1.2 0.9L0.6 0.9L0.6 -0.3L-0.6 -0.3L-0.6 0.9L-1.2 0.9Z' },
     { key: 'lib:gaveteiro', label: 'Gaveteiro', w: 0.4, h: 0.5, d: 'M-0.2 -0.25L0.2 -0.25L0.2 0.25L-0.2 0.25Z M-0.2 -0.08L0.2 -0.08 M-0.2 0.08L0.2 0.08' },
     { key: 'lib:sofa', label: 'Sof\u00e1', w: 1.8, h: 0.8, d: 'M-0.9 -0.4L0.9 -0.4L0.9 0.4L-0.9 0.4Z M-0.9 -0.15L0.9 -0.15 M-0.72 -0.15L-0.72 0.4 M0.72 -0.15L0.72 0.4' },
-    { key: 'lib:estante-piso', label: 'Estante com piso', w: 4.35, h: 0.85, bloqueiaVisao: true, d: 'M-2.175 -0.425L2.175 -0.425L2.175 0.425L-2.175 0.425Z M-2.175 0.125L-1.875 0.425 M-2.175 -0.175L-1.575 0.425 M-2.125 -0.425L-1.275 0.425 M-1.825 -0.425L-0.975 0.425 M-1.525 -0.425L-0.675 0.425 M-1.225 -0.425L-0.375 0.425 M-0.925 -0.425L-0.075 0.425 M-0.625 -0.425L0.225 0.425 M-0.325 -0.425L0.525 0.425 M-0.025 -0.425L0.825 0.425 M0.275 -0.425L1.125 0.425 M0.575 -0.425L1.425 0.425 M0.875 -0.425L1.725 0.425 M1.175 -0.425L2.025 0.425 M1.475 -0.425L2.175 0.275 M1.775 -0.425L2.175 -0.025 M2.075 -0.425L2.175 -0.325' },
+    { key: 'lib:estante-piso', label: 'Estante com piso', w: 4.35, h: 0.85, alt: 4.3, d: 'M-2.175 -0.425L2.175 -0.425L2.175 0.425L-2.175 0.425Z M-2.175 0.125L-1.875 0.425 M-2.175 -0.175L-1.575 0.425 M-2.125 -0.425L-1.275 0.425 M-1.825 -0.425L-0.975 0.425 M-1.525 -0.425L-0.675 0.425 M-1.225 -0.425L-0.375 0.425 M-0.925 -0.425L-0.075 0.425 M-0.625 -0.425L0.225 0.425 M-0.325 -0.425L0.525 0.425 M-0.025 -0.425L0.825 0.425 M0.275 -0.425L1.125 0.425 M0.575 -0.425L1.425 0.425 M0.875 -0.425L1.725 0.425 M1.175 -0.425L2.025 0.425 M1.475 -0.425L2.175 0.275 M1.775 -0.425L2.175 -0.025 M2.075 -0.425L2.175 -0.325' },
     { key: 'lib:bancada', label: 'Bancada', w: 2, h: 0.6, d: 'M-1 -0.3L1 -0.3L1 0.3L-1 0.3Z M-1 -0.22L1 -0.22' },
     { key: 'lib:redonda-p', label: 'Mesa redonda pequena', w: 0.8, h: 0.8, d: 'M0 -0.4C0.2209 -0.4 0.4 -0.2209 0.4 0C0.4 0.2209 0.2209 0.4 0 0.4C-0.2209 0.4 -0.4 0.2209 -0.4 0C-0.4 -0.2209 -0.2209 -0.4 0 -0.4Z' },
 ];
@@ -94,7 +94,7 @@ let _mpParedeEsp = 0.15;
 let _mpGhostOp = 0.45;           // transparência do andar de referência (Alinhar)
 const _mpMigrando = new Set();
 let _mpCam = (() => {
-    const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true, cameras: true };
+    const def = { planta: true, paredes: true, moveis: true, salas: true, equip: true, cameras: true, dwg: true };
     try { return Object.assign(def, JSON.parse(localStorage.getItem('infra-mapa-camadas') || '{}')); } catch (e) { return def; }
 })();
 
@@ -110,11 +110,23 @@ function _mpModelo(a, m) {
     if (m && m.startsWith('lib:')) return INFRA_MOVEIS_LIB.find(x => x.key === m) || INFRA_MOVEIS_LIB[0];
     return (a.modelos || {})[m] || null;
 }
-// Móvel alto que tapa a visão das câmeras (ex.: estante com piso); em grupo, vale se alguma peça tapar
-function _mpMovelBloqueiaVisao(a, m) {
-    const md = _mpModelo(a, m); if (!md) return false;
-    if (md.bloqueiaVisao) return true;
-    return Array.isArray(md.partes) && md.partes.some(p => _mpMovelBloqueiaVisao(a, p.m));
+// Altura dos móveis (opcional): a partir de 1,50 m o móvel tapa a visão das câmeras.
+// Altura padrão vem do modelo (ex.: Estante com piso 4,3 m); a do móvel (m.alt) tem prioridade.
+const MP_ALT_BLOQUEIO = 1.5;
+function _mpAltModelo(a, key) {
+    const md = _mpModelo(a, key); if (!md) return null;
+    if (md.alt) return md.alt;
+    if (md.bloqueiaVisao) return 4.3;   // versões antigas
+    if (Array.isArray(md.partes)) { const mx = Math.max(0, ...md.partes.map(p => _mpAltModelo(a, p.m) || 0)); return mx || null; }
+    return null;
+}
+function _mpMovelBloqueiaVisao(a, key) { return (_mpAltModelo(a, key) || 0) >= MP_ALT_BLOQUEIO; }
+function _mpMovelAlto(a, m) { return m.alt != null ? m.alt >= MP_ALT_BLOQUEIO : _mpMovelBloqueiaVisao(a, m.m); }
+function _mpSetDwg(v) {
+    if (!_mpEdit) return;
+    _mpPushUndo(); _mpDraft.usarDwg = !!v;
+    if (v && typeof _vtMascara === 'function') _vtMascara(_mpDraft.planta);
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
 }
 function _mpEqPos(e) { return Object.prototype.hasOwnProperty.call(_mpEqPend, e.id) ? _mpEqPend[e.id] : (e.pos || null); }
 function _mpImg(a) {
@@ -492,13 +504,17 @@ function _mpPainelCamadas() {
         + INFRA_PORTAS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key} mp-tipo-porta"></i>Porta ${m.label.toLowerCase()}</span>`).join('');
     const a = _mpAndar();
     return `<div class="mp-sec">Mostrar</div>
-      ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}${(_mpEdit || _mpModo === 'cftv') ? item('cameras', 'Câmeras') : ''}
+      ${item('planta', 'Planta (imagem)')}${item('paredes', 'Paredes')}${item('salas', 'Salas')}${item('moveis', 'Móveis')}${item('equip', 'Equipamentos')}${(_mpEdit || _mpModo === 'cftv') ? item('cameras', 'Câmeras') : ''}${a.usarDwg ? item('dwg', 'Paredes do DWG (cálculo)') : ''}
       <div class="mp-sec">Materiais das paredes</div><div class="mp-legs">${leg}</div>
       <div class="mp-sec">Andar</div>
       <div class="mp-kv"><span>Tamanho</span><b>${_mpR(a.largura || 0, 1)} × ${_mpR(a.altura || 0, 1)} m</b></div>
       <div class="mp-kv"><span>Paredes</span><b>${(a.paredes || []).length}</b></div>
       <div class="mp-kv"><span>Móveis</span><b>${(a.moveis || []).length}</b></div>
       <div class="mp-kv"><span>Equipamentos</span><b>${_mpEquipDoAndar(a.id).length}</b></div>
+      ${_mpEdit
+        ? `<label class="mp-chk"><input type="checkbox" ${a.usarDwg ? 'checked' : ''} onchange="_mpSetDwg(this.checked)"> Usar paredes do DWG no cálculo</label>
+           <div class="mp-dica">Desligado: Wi-Fi e câmeras consideram só as paredes e portas desenhadas e os móveis altos.</div>`
+        : `<div class="mp-kv"><span>Paredes do DWG no cálculo</span><b>${a.usarDwg ? 'Sim' : 'Não'}</b></div>`}
       ${a.atualizadoPor ? `<div class="mp-kv"><span>Atualizado por</span><b>${_infraEsc(a.atualizadoPor)}</b></div>` : ''}`;
 }
 function _mpCamada(k, v) {
@@ -640,8 +656,11 @@ function _mpPainelSel() {
             <div><label class="infra-lbl">Largura (m)</label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" value="${_mpR(_mpTamMovel(a, m).w, 2)}" onchange="_mpSetProp('largura', this.value)"></div>
             <div><label class="infra-lbl">Profundidade (m)</label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" value="${_mpR(_mpTamMovel(a, m).h, 2)}" onchange="_mpSetProp('profundidade', this.value)"></div>
           </div>
-          <label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label>
-          <input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)">
+          <div class="infra-grid2">
+            <div><label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label><input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)"></div>
+            <div><label class="infra-lbl">Altura (m) <span class="infra-lbl-opt">opcional</span></label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" max="20" value="${m.alt != null ? m.alt : ''}" placeholder="${(() => { const d = grupo ? null : _mpAltModelo(a, m.m); return d ? 'padrão ' + d : '—'; })()}" onchange="_mpSetProp('alt', this.value)"></div>
+          </div>
+          ${_mpMovelAlto(a, m) ? '<div class="mp-dica">Com 1,50 m ou mais: tapa a visão das câmeras.</div>' : ''}
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('espelhar')">Espelhar</button><button type="button" class="btn-secondary" onclick="_mpSetProp('original')">Tamanho original</button></div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>
           <div class="mp-dica">Arraste as al\u00e7as quadradas para mudar o tamanho (Shift mant\u00e9m a propor\u00e7\u00e3o).</div>
@@ -709,6 +728,7 @@ function _mpRender() {
 
     const tec = !_mpEdit && _mpModo === 'tecnica';
     if (tec) h += _vtCamadaCalor(a, s);
+    const dwg = a.usarDwg && _mpCam.dwg && typeof _vtMascaraCamada === 'function' ? _vtMascaraCamada(a) : '';
     if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img"/>`; }
 
     // Andar de referência (planta inteira em roxo) — só na ferramenta Alinhar
@@ -725,6 +745,7 @@ function _mpRender() {
         }
     }
 
+    h += dwg;
     if (_mpCam.salas) {
         h += (a.salas || []).map(sl => {
             const c = _mpCentroRotulo(sl.pts);
@@ -736,7 +757,8 @@ function _mpRender() {
     if (_mpCam.moveis) {
         h += (a.moveis || []).map(m => {
             const md = _mpModelo(a, m.m); if (!md) return '';
-            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
+            const alto = (_mpEdit || _mpModo === 'cftv') && _mpMovelAlto(a, m);
+            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''} ${alto ? 'alto' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
         }).join('');
     }
     if (_mpCam.paredes) {
@@ -955,6 +977,8 @@ function _mpDown(ev) {
     } else if (alvo && alvo.k === 'h-rot') {
         const it = _mpSel[0];
         _mpDrag = { mode: 'rot', it, undo: false };
+    } else if (alvo && (alvo.k === 'h-ab' || alvo.k === 'h-lim')) {
+        _mpDrag = { mode: 'cf', k: alvo.k, i: Number(alvo.i), c: (_mpDraft.cameras || []).find(x => x.camId === _mpSel[0].id), undo: false };
     } else if (alvo && alvo.k === 'h-alc') {
         _mpDrag = { mode: 'alc', c: (_mpDraft.cameras || []).find(x => x.camId === _mpSel[0].id), undo: false };
     } else if (alvo && ['parede', 'sala', 'movel', 'equip', 'camera'].includes(alvo.k)) {
@@ -1038,6 +1062,8 @@ function _mpMove(ev) {
         const ncy = D.uy ? ay + D.uy * H / 2 : 0;
         D.m.x = _mpR(D.cx + ncx * c - ncy * sn); D.m.y = _mpR(D.cy + ncx * sn + ncy * c);
         D.m.sx = _mpR(D.sgx * W / D.mw, 4); D.m.sy = _mpR(D.sgy * H / D.mh, 4);
+    } else if (D.mode === 'cf') {
+        _cfArrastar(D, p, ev);
     } else if (D.mode === 'alc') {
         if (!D.c) return;
         const t = (D.c.dir || 0) * Math.PI / 180;
@@ -1046,7 +1072,7 @@ function _mpMove(ev) {
     } else if (D.mode === 'rot' && D.it.k === 'camera') {
         const c = (_mpDraft.cameras || []).find(x => x.camId === D.it.id); if (!c) return;
         let ang = Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI + 90;
-        const passo = ev.shiftKey ? 45 : 5;
+        const passo = ev.shiftKey ? 15 : 1;
         c.dir = ((Math.round(ang / passo) * passo) % 360 + 360) % 360;
     } else if (D.mode === 'rot') {
         const it = D.it;
@@ -1190,6 +1216,10 @@ function _mpSetProp(campo, v) {
             const sl = a.salas.find(x => x.id === s.id); if (!sl) return;
             if (campo === 'nome') sl.nome = (v || '').trim();
             if (campo === 'setor') sl.setor = v || '';
+        } else if (s.k === 'movel' && campo === 'alt') {
+            const m = a.moveis.find(x => x.id === s.id); if (!m) return;
+            const n = parseFloat(String(v).replace(',', '.'));
+            if (v === '' || v == null) delete m.alt; else if (n > 0 && n <= 20) m.alt = _mpR(n, 2);
         } else if (s.k === 'movel' && campo === 'rot') {
             const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = ((parseFloat(v) || 0) % 360 + 360) % 360;
         } else if (s.k === 'movel' && ['largura', 'profundidade', 'espelhar', 'original'].includes(campo)) {
@@ -1304,7 +1334,7 @@ function _mpDesagrupar() {
                 const dd = _mpPathTransform(_mpPathTransform(base.d, p.rot || 0, 0, 0, p.sx || 1, p.sy || 1), 0, 0, 0, gx, gy);
                 const bb = _mpPathBBox(dd);
                 a.modelos[bid] = { d: dd, w: _mpR(bb.x1 - bb.x0, 2), h: _mpR(bb.y1 - bb.y0, 2) };
-                if (_mpMovelBloqueiaVisao(a, p.m)) a.modelos[bid].bloqueiaVisao = true;
+                const alt = _mpAltModelo(a, p.m); if (alt) a.modelos[bid].alt = alt;
                 n.m = bid; n.rot = g.rot || 0;
             }
             a.moveis.push(n); novos.push({ k: 'movel', id: n.id });

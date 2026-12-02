@@ -83,6 +83,9 @@
 - [x] Cone colorido pelo status e aviso de relatório antigo
 - [x] Cone recortado pelas paredes e móveis altos (vidro e porta aberta não bloqueiam)
 - [x] Painel com contadores, lista por DVR e câmeras sem posição
+- [x] Bordas do cone ajustáveis (1°) e fim da visão manual por câmera
+- [x] Altura dos móveis: a partir de 1,50 m tapa a visão (estante com piso: 4,3 m)
+- [x] Cálculo só com a planta configurada; paredes do DWG por chave no andar (Wi-Fi e câmeras)
 - [ ] Fase 2: áreas cegas por sala e histórico de status
 - [ ] Validação no ambiente de teste
 

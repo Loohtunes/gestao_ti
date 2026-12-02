@@ -42,7 +42,7 @@ function _cfIniciar() {
     db.collection('rotinas_cftv').orderBy('registradoEm', 'desc').limit(1).onSnapshot(s => {
         _cfRel = s.docs.length ? s.docs[0].data() : null; _cfRelOk = true; _cfAtualizar();
     }, err => { console.warn('[cftv relatório]', err); _cfRelOk = true; });
-    _mpAndares.forEach(a => _vtMascara(a.planta));
+    _mpAndares.forEach(a => { if (a.usarDwg) _vtMascara(a.planta); });
 }
 function _cfAtualizar() { if (_mpVisivel() && (_mpEdit || _mpModo === 'cftv')) { _mpRenderPainel(); _mpRender(); } }
 function _cfEntrar() { _cfIniciar(); }
@@ -85,13 +85,17 @@ function _cfPosicoes() {
 }
 
 // ── Visão: grade de obstáculos e cone ────────────────────────────────────────
-// Bloqueia: paredes (planta e desenhadas), portas fechadas e móveis altos.
-// Não bloqueia: vidro (parede ou porta) e porta aberta.
+// Bloqueia: paredes desenhadas (e as do DWG, se ligadas no andar), portas fechadas e móveis
+// com 1,50 m ou mais. Não bloqueia: vidro (parede ou porta) e porta aberta.
 function _cfObstaculos(a) {
     const out = [];
     (a.moveis || []).forEach(m => {
         const md = _mpModelo(a, m.m); if (!md) return;
         const r = (m.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), sx = m.sx || 1, sy = m.sy || 1;
+        if (m.alt != null) {   // altura no próprio móvel (ou grupo inteiro)
+            if (m.alt >= MP_ALT_BLOQUEIO) { const tm = _mpTamMovel(a, m); out.push({ x: m.x, y: m.y, w: tm.w, h: tm.h, rot: m.rot || 0 }); }
+            return;
+        }
         if (Array.isArray(md.partes)) {
             md.partes.forEach(p => {
                 if (!_mpMovelBloqueiaVisao(a, p.m)) return;
@@ -99,7 +103,7 @@ function _cfObstaculos(a) {
                 const px = p.x * sx, py = p.y * sy;
                 out.push({ x: m.x + px * c - py * s, y: m.y + px * s + py * c, w: (pm.w || 1) * Math.abs((p.sx || 1) * sx), h: (pm.h || 1) * Math.abs((p.sy || 1) * sy), rot: (p.rot || 0) + (m.rot || 0) });
             });
-        } else if (md.bloqueiaVisao) {
+        } else if (_mpMovelBloqueiaVisao(a, m.m)) {
             const tm = _mpTamMovel(a, m);
             out.push({ x: m.x, y: m.y, w: tm.w, h: tm.h, rot: m.rot || 0 });
         }
@@ -128,7 +132,8 @@ function _cfGrade(a) {
 // Polígono do que a câmera enxerga: raios dentro da abertura, parando no 1º obstáculo
 function _cfCone(a, c) {
     const G = _cfGrade(a);
-    const key = (G ? G.key : 'sem-grade') + '|' + [c.x, c.y, c.dir || 0, c.ab, c.alc].join(',');
+    const lim = Array.isArray(c.lim) && c.lim.length >= 2 ? c.lim : null;
+    const key = (G ? G.key : 'sem-grade') + '|' + [c.x, c.y, c.dir || 0, c.ab, c.alc].join(',') + '|' + (lim ? JSON.stringify(lim) : '');
     const hit = _cfCones.get(key); if (hit) return hit;
     const ab = Math.max(5, Math.min(180, c.ab || 90)), alc = Math.max(0.5, c.alc || 10);
     const n = Math.max(8, Math.ceil(ab / 0.75));
@@ -138,7 +143,8 @@ function _cfCone(a, c) {
         const t = ((c.dir || 0) - ab / 2 + ab * i / n) * Math.PI / 180;
         const vx = Math.sin(t), vy = -Math.cos(t);
         let d = alc;
-        if (G) {
+        if (lim) d = _cfLimEm(lim, i / n);   // fim da visão ajustado à mão
+        else if (G) {
             for (let k = k0; k <= kn; k++) {
                 const x = c.x + vx * k * VT_PASSO, y = c.y + vy * k * VT_PASSO;
                 const gi = Math.floor(x / VT_PASSO), gj = Math.floor(y / VT_PASSO);
@@ -151,6 +157,47 @@ function _cfCone(a, c) {
     if (_cfCones.size > 400) _cfCones.clear();
     _cfCones.set(key, pts);
     return pts;
+}
+
+function _cfLimEm(lim, f) {
+    const L = lim.slice().sort((p, q) => p.f - q.f);
+    if (f <= L[0].f) return L[0].d;
+    for (let k = 1; k < L.length; k++) if (f <= L[k].f) { const t = (f - L[k - 1].f) / ((L[k].f - L[k - 1].f) || 1); return L[k - 1].d + (L[k].d - L[k - 1].d) * t; }
+    return L[L.length - 1].d;
+}
+// Liga o ajuste manual: pontos a cada ~10° partindo do cone automático
+function _cfLimIniciar() {
+    const s = _mpSel[0]; const c = s && (_mpDraft.cameras || []).find(x => x.camId === s.id); if (!c) return;
+    _mpPushUndo();
+    delete c.lim;
+    const pts = _cfCone(_mpDraft, c), n = pts.length - 2, K = Math.max(3, Math.round((c.ab || 90) / 10) + 1);
+    c.lim = Array.from({ length: K }, (_, k) => {
+        const f = k / (K - 1), q = pts[1 + Math.round(f * n)];
+        return { f: _mpR(f, 4), d: _mpR(Math.hypot(q[0] - c.x, q[1] - c.y), 2) };
+    });
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+function _cfLimLimpar() {
+    const s = _mpSel[0]; const c = s && (_mpDraft.cameras || []).find(x => x.camId === s.id); if (!c || !c.lim) return;
+    _mpPushUndo(); delete c.lim; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+// Arraste das alças: bordas do cone (a outra borda fica parada) e pontos do fim manual
+function _cfArrastar(D, p, ev) {
+    const c = D.c; if (!c) return;
+    const ang = (((Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI + 90) % 360) + 360) % 360;
+    const passo = ev.shiftKey ? 15 : 1, q = v => Math.round(v / passo) * passo;
+    const norm = v => ((v % 360) + 360) % 360;
+    if (D.k === 'h-ab') {
+        const esq = (c.dir || 0) - c.ab / 2, dir = (c.dir || 0) + c.ab / 2;
+        const ab = D.i < 0 ? norm(dir - q(ang)) : norm(q(ang) - esq);
+        if (ab < 5 || ab > 180) return;
+        const ini = D.i < 0 ? dir - ab : esq;
+        c.ab = Math.round(ab); c.dir = _mpR(norm(ini + c.ab / 2), 1); c.lente = 'outra';
+    } else if (D.k === 'h-lim' && Array.isArray(c.lim) && c.lim[D.i]) {
+        const t = ((c.dir || 0) - c.ab / 2 + c.ab * c.lim[D.i].f) * Math.PI / 180;
+        const d = (p.x - c.x) * Math.sin(t) - (p.y - c.y) * Math.cos(t);
+        c.lim[D.i].d = _mpR(Math.max(0.3, Math.min(50, d)), 2);
+    }
 }
 
 // ── Camada do mapa ───────────────────────────────────────────────────────────
@@ -181,9 +228,22 @@ function _cfAlcas(a, s, camId) {
     const rpx = Math.max(7, Math.min(16, 0.22 / s));
     const rr = rpx * s + 16 * s, hx = c.x + vx * rr, hy = c.y + vy * rr;
     const ax = c.x + vx * (c.alc || 10), ay = c.y + vy * (c.alc || 10);
+    // bordas do cone
+    const db = Math.max(rr + 12 * s, Math.min((c.alc || 10) * 0.55, 2.5));
+    const borda = lado => {
+        const tb = ((c.dir || 0) + lado * c.ab / 2) * Math.PI / 180, bx = c.x + Math.sin(tb) * db, by = c.y - Math.cos(tb) * db;
+        return `<rect class="mp-handle cf-borda" data-k="h-ab" data-i="${lado}" x="${bx - 4.5 * s}" y="${by - 4.5 * s}" width="${9 * s}" height="${9 * s}" transform="rotate(45 ${bx} ${by})"/>`;
+    };
+    // fim manual da visão
+    let lim = '';
+    if (Array.isArray(c.lim)) c.lim.forEach((l, k) => {
+        const tl = ((c.dir || 0) - c.ab / 2 + c.ab * l.f) * Math.PI / 180;
+        lim += `<circle class="mp-handle cf-lim" data-k="h-lim" data-i="${k}" cx="${c.x + Math.sin(tl) * l.d}" cy="${c.y - Math.cos(tl) * l.d}" r="${5 * s}"/>`;
+    });
     return `<line class="mp-handle-ln" x1="${c.x}" y1="${c.y}" x2="${ax}" y2="${ay}" stroke-width="${1.2 * s}" stroke-dasharray="${4 * s} ${3 * s}"/>
       <circle class="mp-handle rot" data-k="h-rot" cx="${hx}" cy="${hy}" r="${6 * s}"/>
-      <rect class="mp-handle mp-res" data-k="h-alc" x="${ax - 5 * s}" y="${ay - 5 * s}" width="${10 * s}" height="${10 * s}"/>`;
+      ${Array.isArray(c.lim) ? '' : `<rect class="mp-handle mp-res" data-k="h-alc" x="${ax - 5 * s}" y="${ay - 5 * s}" width="${10 * s}" height="${10 * s}"/>`}
+      ${borda(-1)}${borda(1)}${lim}`;
 }
 
 // ── Editor ───────────────────────────────────────────────────────────────────
@@ -253,9 +313,14 @@ function _cfPainelSel(a, camId) {
         <div><label class="infra-lbl">Alcance (m)</label><input class="infra-inp infra-mono" type="number" min="1" max="50" step="0.5" value="${c.alc}" onchange="_mpSetProp('alc', this.value)"></div>
       </div>
       <label class="infra-lbl">Direção (°)</label>
-      <input class="infra-inp infra-mono" type="number" step="5" value="${c.dir || 0}" onchange="_mpSetProp('dir', this.value)">
+      <input class="infra-inp infra-mono" type="number" step="1" value="${c.dir || 0}" onchange="_mpSetProp('dir', this.value)">
+      <label class="infra-lbl">Fim da visão</label>
+      ${Array.isArray(c.lim)
+        ? `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_cfLimLimpar()">Voltar ao automático</button></div>
+           <div class="mp-dica">Arraste os pontos na borda do cone até onde a visão termina.</div>`
+        : `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_cfLimIniciar()">Ajustar fim da visão</button></div>`}
       <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpExcluirSel()">Tirar do mapa</button></div>
-      <div class="mp-dica">Alça redonda aponta a câmera (Shift: de 45 em 45°); a quadrada, na ponta do cone, muda o alcance.</div>`;
+      <div class="mp-dica">Alça redonda aponta a câmera; os losangos movem cada borda do cone (de 1 em 1°, Shift: 15°). A quadrada, na ponta, muda o alcance.</div>`;
 }
 // Campos da câmera em _mpSetProp
 function _cfSetProp(c, campo, v) {
