@@ -93,6 +93,19 @@ service cloud.firestore {
     match /infra_medicoes/{doc} {
       allow read, write: if true;
     }
+    // ── Legado: usado pelo código antigo da produção (remover depois da migração) ──
+    match /changelog/{doc} {
+      allow read, write: if true;
+    }
+    match /counters/{doc} {
+      allow read, write: if true;
+    }
+    match /_ping/{doc} {
+      allow read: if true;
+    }
+    match /infra_tipos/{doc} {
+      allow read, write: if true;
+    }
     // ── Bloquear qualquer outra coleção não listada ──
     match /{document=**} {
       allow read, write: if false;

@@ -2,7 +2,7 @@
 
 > Plataforma interna da Premovale · foco atual: módulo T.I.
 > Prod: `ti.premovale.com.br` (`chamados-p`) · Dev: `chamados-dev-1650a`
-> Última revisão: 02/12/2026
+> Última revisão: 03/12/2026
 
 ## Em andamento
 
@@ -11,7 +11,7 @@
 - [x] Splash de atualização (`config/versao`)
 - [x] Rótulo "Gestão · vX.Y.Z" na navbar
 - [x] Impressão por lista fixa (JS + CSS + HTML)
-- [ ] Validação no ambiente de teste
+- [x] Validação no ambiente de teste (vai junto para a produção)
 
 ### Infraestrutura — Parque administrativo
 > Computadores, notebooks, impressoras, roteadores e TVs da rede
@@ -19,8 +19,10 @@
 - [x] Dados de rede (IP, MAC, hostname) e Wi-Fi dos roteadores
 - [x] Filtros por categoria, setor, status e mapa
 - [x] Validação no ambiente de teste
-- [ ] Limpeza dos registros da Fase 1 no dev (`infra_tipos` e equipamentos antigos)
-- [ ] Deploy no `chamados-p` (com as regras)
+- [x] Limpeza dos registros da Fase 1 no dev (`infra_tipos` e equipamentos antigos)
+- [x] Regras do Firestore e dados migrados para o `chamados-p`
+- [ ] Deploy do site no `chamados-p`
+- [ ] Acesso à Infraestrutura para os admins do T.I. na produção
 
 ## Planejado
 
@@ -51,7 +53,7 @@
 - [x] Visualização por andar com zoom e camadas
 - [x] Editor de paredes, salas, móveis e equipamentos
 - [x] Alinhamento entre andares
-- [ ] Regras do Firestore (`infra_andares`) em dev e prod
+- [x] Regras do Firestore (`infra_andares`) em dev e prod
 - [x] Validação no ambiente de teste
 - [x] Agrupar e desagrupar móveis
 - [x] Redimensionar e espelhar móveis; novas peças (Reuleaux, estação dupla, mesa em U…)
@@ -60,14 +62,14 @@
 
 ### Infraestrutura — Vista Técnica
 > Mapa de calor dos roteadores e áreas críticas
-- Base: máscara de paredes gerada dos PDFs (`img/plantas/*-paredes.png`)
+- Cálculo com a planta configurada; paredes do DWG (`img/plantas/*-paredes.png`) só com a chave do andar
 - [x] Cálculo de sinal com as paredes lidas da planta
 - [x] Vistas individual, por modelo e em conjunto
 - [x] Simulação de posição com antes × depois
 - [x] Medições reais e calibração
 - [x] Relatório de áreas críticas, interferência e carga
 - [x] Catálogo de modelos de roteador no Firestore (`infra_modelos_rede`)
-- [ ] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`) em prod
+- [x] Regras do Firestore (`infra_medicoes`, `infra_modelos_rede`) em prod
 - [x] Validação no ambiente de teste
 
 ### Infraestrutura — CFTV no mapa (piloto ADM)
@@ -86,13 +88,15 @@
 - [x] Bordas do cone ajustáveis (1°) e fim da visão manual por câmera
 - [x] Altura dos móveis: a partir de 1,50 m tapa a visão (estante com piso: 4,3 m)
 - [x] Cálculo só com a planta configurada; paredes do DWG por chave no andar (Wi-Fi e câmeras)
-- [ ] Fase 2: áreas cegas por sala e histórico de status
-- [ ] Validação no ambiente de teste
+- [x] Validação da fase 1 no ambiente de teste
+- [x] Fase 2: áreas sem câmera tracejadas e % de cobertura por sala
+- [ ] Validação da fase 2 no ambiente de teste
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos
 - [ ] `loadUltimosRegs()` travando as Rotinas
 - [ ] Código morto do Comercial em 5 arquivos JS
+- [ ] Regras legadas (`changelog`, `counters`, `_ping`, `infra_tipos`) depois do deploy na produção
 
 ## Em alinhamento
 

@@ -28,6 +28,10 @@ let _cfPlace = null;      // câmera escolhida para posicionar (editor)
 let _cfBusca = '';
 let _cfTodas = false;     // lista também câmeras de fora do administrativo (rack ≠ ADM)
 let _cfFoco = null;
+let _cfSemCob = true;     // tracejar as áreas das salas sem cobertura (modo CFTV)
+const CF_COBRE = ['ATIVO', 'INTERMITENTE'];   // status que contam como "monitorando"
+const CF_COB_PXM = 10;    // resolução do cálculo de cobertura (10 cm)
+let _cfCobCache = { key: '' };
 const _cfGrades = {};
 const _cfCones = new Map();
 
@@ -200,10 +204,82 @@ function _cfArrastar(D, p, ev) {
     }
 }
 
+// ── Cobertura: partes das salas que nenhuma câmera ativa/intermitente enxerga ──
+function _cfCobertura(a) {
+    const salas = (a.salas || []).filter(sl => (sl.pts || []).length >= 3);
+    const cams = (a.cameras || []).filter(c => CF_COBRE.includes(_cfStatusDe(c.camId).key));
+    const G = _cfGrade(a);
+    const key = [a.id, G ? G.key.length + ':' + G.key.slice(-40) : '-', JSON.stringify(cams), JSON.stringify(salas.map(s => [s.id, s.pts])),
+        cams.map(c => _cfStatusDe(c.camId).key).join(',')].join('|');
+    if (_cfCobCache.key === key) return _cfCobCache;
+    const im = _mpImg(a), W = Math.ceil((im.w || a.largura || 30) * CF_COB_PXM), H = Math.ceil((im.h || a.altura || 20) * CF_COB_PXM);
+    const tela = () => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; return cv; };
+    // 1) o que as câmeras enxergam
+    const cv = tela(), ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff';
+    cams.forEach(c => {
+        const pts = _cfCone(a, c); ctx.beginPath();
+        pts.forEach((p, i) => i ? ctx.lineTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM) : ctx.moveTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM));
+        ctx.closePath(); ctx.fill();
+    });
+    const vis = ctx.getImageData(0, 0, W, H).data;
+    // 2) cada sala: área total e área sem câmera (máscara branca onde falta cobertura)
+    const mk = tela(), mctx = mk.getContext('2d'), mim = mctx.createImageData(W, H), md = mim.data;
+    const sc = tela(), sctx = sc.getContext('2d', { willReadFrequently: true });
+    const a2 = 1 / (CF_COB_PXM * CF_COB_PXM);
+    const res = salas.map(sl => {
+        const xs = sl.pts.map(p => p[0] * CF_COB_PXM), ys = sl.pts.map(p => p[1] * CF_COB_PXM);
+        const x0 = Math.max(0, Math.floor(Math.min(...xs))), y0 = Math.max(0, Math.floor(Math.min(...ys)));
+        const x1 = Math.min(W, Math.ceil(Math.max(...xs))), y1 = Math.min(H, Math.ceil(Math.max(...ys)));
+        if (x1 <= x0 || y1 <= y0) return { sl, area: 0, sem: 0 };
+        sctx.clearRect(x0, y0, x1 - x0, y1 - y0); sctx.fillStyle = '#fff'; sctx.beginPath();
+        sl.pts.forEach((p, i) => i ? sctx.lineTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM) : sctx.moveTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM));
+        sctx.closePath(); sctx.fill();
+        const sd = sctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+        let tot = 0, sem = 0;
+        for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
+            if (sd[((j - y0) * (x1 - x0) + (i - x0)) * 4 + 3] < 128) continue;
+            tot++;
+            const k = (j * W + i) * 4;
+            if (vis[k + 3] < 128) { sem++; md[k] = md[k + 1] = md[k + 2] = 255; md[k + 3] = 255; }
+        }
+        return { sl, area: tot * a2, sem: sem * a2 };
+    });
+    mctx.putImageData(mim, 0, 0);
+    const area = res.reduce((s, r) => s + r.area, 0), sem = res.reduce((s, r) => s + r.sem, 0);
+    _cfCobCache = { key, url: sem > 0 ? mk.toDataURL() : '', w: W / CF_COB_PXM, h: H / CF_COB_PXM, salas: res.filter(r => r.area > 0), area, sem, nCams: cams.length };
+    return _cfCobCache;
+}
+function _cfCamadaSemCob(a, s) {
+    const cb = _cfCobertura(a); if (!cb.url) return '';
+    return `<defs><pattern id="cf-hachura" patternUnits="userSpaceOnUse" width="0.35" height="0.35" patternTransform="rotate(45)">
+        <rect width="0.35" height="0.35" fill="rgba(220,38,38,0.07)"/><line x1="0" y1="0" x2="0" y2="0.35" stroke="#dc2626" stroke-width="0.07" stroke-opacity="0.75"/></pattern>
+      <mask id="cf-semcob-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${cb.w}" height="${cb.h}"><image href="${cb.url}" x="0" y="0" width="${cb.w}" height="${cb.h}" preserveAspectRatio="none"/></mask></defs>
+      <rect class="cf-semcob" x="0" y="0" width="${cb.w}" height="${cb.h}" fill="url(#cf-hachura)" mask="url(#cf-semcob-m)"/>`;
+}
+function _cfPainelCobertura(a) {
+    const temSalas = (a.salas || []).some(sl => (sl.pts || []).length >= 3);
+    let h = `<div class="mp-sec">Cobertura · ${_infraEsc(a.nome || '')}</div>
+      <label class="mp-chk"><input type="checkbox" ${_cfSemCob ? 'checked' : ''} onchange="_cfSemCob=this.checked;_mpRender()"> Tracejar áreas sem câmera <i class="cf-hachura-ic"></i></label>`;
+    if (!temSalas) return h + `<div class="mp-dica">Desenhe as salas (Editar mapa → Sala) para ver as áreas sem câmera.</div>`;
+    const cb = _cfCobertura(a);
+    const pc = r => r.area ? Math.round(100 * (r.area - r.sem) / r.area) : 100;
+    h += `<div class="mp-kv"><span>Salas cobertas</span><b>${cb.area ? Math.round(100 * (cb.area - cb.sem) / cb.area) : 0}%</b></div>
+      <div class="mp-kv"><span>Sem câmera</span><b>${Math.round(cb.sem)} m² de ${Math.round(cb.area)} m²</b></div>`;
+    h += cb.salas.slice().sort((x, y) => pc(x) - pc(y) || y.sem - x.sem).map(r => {
+        const p = pc(r), cor = p >= 90 ? '#16a34a' : (p >= 60 ? '#f59e0b' : '#ef4444');
+        return `<div class="cf-sala" onclick="_vtIrSala('${r.sl.id}')"><span class="cf-sala-nome">${_infraEsc(r.sl.nome || 'Sala')}<small>${Math.round(r.sem)} m² sem câmera</small></span>
+          <b style="color:${cor}">${p}%</b><div class="cf-sala-bar"><i style="width:${p}%;background:${cor}"></i></div></div>`;
+    }).join('');
+    h += `<div class="mp-dica">Contam câmeras ativas e intermitentes.</div>`;
+    return h;
+}
+
 // ── Camada do mapa ───────────────────────────────────────────────────────────
 function _cfCamada(a, s) {
-    const cams = a.cameras || []; if (!cams.length) return '';
-    let cones = '', marcas = '';
+    const semCob = (!_mpEdit && _mpModo === 'cftv' && _cfSemCob) ? _cfCamadaSemCob(a, s) : '';
+    const cams = a.cameras || []; if (!cams.length) return semCob;
+    let cones = semCob, marcas = '';
     const rpx = Math.max(7, Math.min(16, 0.22 / s)), sc = s * rpx / 12;
     cams.forEach(c => {
         const stt = _cfStatusDe(c.camId), st = CF_STATUS[stt.key];
@@ -345,7 +421,8 @@ function _cfPainel() {
     const cont = {}; noMapa.forEach(c => { const k = _cfStatusDe(c.id).key; cont[k] = (cont[k] || 0) + 1; });
     h += `<div class="cf-cont">${Object.keys(CF_STATUS).filter(k => cont[k]).map(k => `<span style="--cf:${CF_STATUS[k].cor}"><i></i>${cont[k]} ${CF_STATUS[k].label.toLowerCase()}</span>`).join('')}</div>
       <div class="mp-kv"><span>No mapa</span><b>${noMapa.length} de ${lista.length}</b></div>`;
-    h += _cfBuscaHtml();
+    const A = _mpAndarSalvo(); if (A) h += _cfPainelCobertura(A);
+    h += `<div class="mp-sec">Câmeras</div>` + _cfBuscaHtml();
     h += _cfPorDvr(lista).map(gr => `<div class="mp-sec">${_infraEsc(gr.dvr.nome)}</div>` + gr.cams.map(c => {
         const p = pos[c.id], stt = _cfStatusDe(c.id), st = CF_STATUS[stt.key];
         return `<div class="mp-eq-row cf-row ${p ? '' : 'dis'}" style="--cat:${st.cor};" ${p ? `onclick="_cfIrCam('${c.id}')"` : ''}>

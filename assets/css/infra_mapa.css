@@ -1300,6 +1300,59 @@ html.dark-mode .mp-movel {
     cursor: move;
 }
 
+.cf-semcob {
+    pointer-events: none;
+}
+
+i.cf-hachura-ic {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    margin-left: auto;
+    border-radius: 2px;
+    background: repeating-linear-gradient(45deg, #dc2626 0 2px, rgba(220, 38, 38, 0.08) 2px 6px);
+}
+
+.cf-sala {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.15rem 0.5rem;
+    padding: 0.35rem 0.4rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.cf-sala:hover {
+    background: var(--surface2);
+}
+
+.cf-sala-nome {
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.cf-sala-nome small {
+    display: block;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.7rem;
+}
+
+.cf-sala-bar {
+    grid-column: 1 / -1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface2);
+    overflow: hidden;
+}
+
+.cf-sala-bar i {
+    display: block;
+    height: 100%;
+}
+
 .cf-row.dis {
     opacity: 0.55;
     cursor: default;
