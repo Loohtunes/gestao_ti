@@ -554,67 +554,6 @@ function exportRamaisXLS() {
     showNotification('Exportado como CSV! ✅', 'success');
   }
 }
-// ── Módulos Pai — funções globais (usadas em todas as páginas) ──
-function toggleModPai(id) {
-  const isCollapsed = document.getElementById('chamados-sidebar')?.classList.contains('collapsed');
-  if (isCollapsed) {
-    _toggleModPaiFloat(id);
-  } else {
-    _openModPai(id);
-  }
-}
-
-function _openModPai(id) {
-  const btn = document.getElementById('mod-pai-' + id + '-btn');
-  const submenu = document.getElementById('mod-pai-' + id + '-submenu');
-  if (!btn || !submenu) return;
-  const isOpen = submenu.classList.contains('open');
-  document.querySelectorAll('.mod-pai-submenu').forEach(s => s.classList.remove('open'));
-  document.querySelectorAll('.mod-pai-btn').forEach(b => b.classList.remove('open'));
-  if (!isOpen) {
-    submenu.classList.add('open');
-    btn.classList.add('open');
-  }
-}
-
-function _toggleModPaiFloat(id) {
-  const btn = document.getElementById('mod-pai-' + id + '-btn');
-  const submenu = document.getElementById('mod-pai-' + id + '-submenu');
-  if (!btn || !submenu) return;
-  const rect = btn.getBoundingClientRect();
-  submenu.style.top = rect.top + 'px';
-  const isOpen = submenu.classList.contains('open-float');
-  document.querySelectorAll('.mod-pai-submenu').forEach(s => s.classList.remove('open-float'));
-  if (!isOpen) submenu.classList.add('open-float');
-}
-
-function initModPai(activeSubmod) {
-  // Navegação nova (módulos pai sem submenu): se não há submenus na página, não faz nada.
-  if (!document.querySelector('.mod-pai-submenu')) return;
-  // Fecha submenu ao clicar fora
-  document.addEventListener('click', e => {
-    if (!e.target.closest('.chamados-sidebar')) {
-      document.querySelectorAll('.mod-pai-submenu').forEach(s => {
-        s.classList.remove('open-float');
-        s.classList.remove('open');
-      });
-      document.querySelectorAll('.mod-pai-btn').forEach(b => b.classList.remove('open'));
-    }
-  });
-  // Determinar qual módulo pai abrir com base no submódulo ativo
-  const comercialSubs = ['comercial'];
-  const tiSubs = ['chamados', 'materiais', 'inventario', 'rotinas'];
-  if (activeSubmod && comercialSubs.includes(activeSubmod)) {
-    _openModPai('comercial');
-  } else {
-    _openModPai('ti');
-  }
-  // Marcar submódulo ativo
-  if (activeSubmod) {
-    const el = document.getElementById('sub-' + activeSubmod);
-    if (el) el.classList.add('active');
-  }
-}
 // ===== NAVEGAÇÃO POR MÓDULOS PAI (chrome compartilhado — passo 2) =====
 // montarSubmodTabs(): monta a barra de abas dos submódulos de um módulo pai.
 // aplicarSidebarPai(): marca o pai ativo na sidebar e mostra/esconde o Comercial por acesso.

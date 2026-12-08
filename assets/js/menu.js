@@ -73,31 +73,6 @@ function applyMenuUI(user) {
   // Configurações — só admins e superadmin
   const configBtn = document.getElementById('sidebar-config-btn');
   if (configBtn) configBtn.style.display = (user.isAdmin || user.isSuperAdmin) ? 'flex' : 'none';
-
-  // Submódulos do T.I — controla visibilidade por acessos
-  const acessos = user.isSuperAdmin
-    ? ['chamados', 'materiais', 'inventario', 'rotinas']
-    : (user.acessos || ['chamados']);
-
-  // Chamados — sempre visível se no T.I
-  const subChamados = document.getElementById('sub-chamados');
-  if (subChamados) subChamados.style.display = 'flex';
-
-  // Materiais, Inventário e Rotinas — conforme acessos
-  ['materiais', 'inventario', 'rotinas'].forEach(mod => {
-    const el = document.getElementById('sub-' + mod);
-    if (el) el.style.display = (user.isSuperAdmin || acessos.includes(mod)) ? 'flex' : 'none';
-  });
-
-  // Módulo Comercial
-  const canComercial = user.isSuperAdmin || user.isAdminComercial || user.isComercial ||
-    acessos.includes('comercial') || acessos.includes('adminComercial') ||
-    acessos.includes('canVerTodasPendencias') || !!user.canVerTodasPendencias;
-  const modComercialBtn = document.getElementById('mod-pai-comercial-btn');
-  if (modComercialBtn) modComercialBtn.style.display = canComercial ? 'flex' : 'none';
-
-  // Abrir submenu T.I automaticamente ao carregar
-  _openModPai('ti');
 }
 
 function updateGreetingClock() {
@@ -111,20 +86,6 @@ function updateGreetingClock() {
   // Capitalizar primeira letra
   subEl.textContent = '// ' + now.charAt(0).toUpperCase() + now.slice(1);
 }
-
-// ── Módulos Pai ──
-
-// Fecha submenu flutuante ao clicar fora
-document.addEventListener('click', e => {
-  const inSidebar = e.target.closest('.chamados-sidebar');
-  if (!inSidebar) {
-    document.querySelectorAll('.mod-pai-submenu').forEach(s => {
-      s.classList.remove('open-float');
-      s.classList.remove('open');
-    });
-    document.querySelectorAll('.mod-pai-btn').forEach(b => b.classList.remove('open'));
-  }
-});
 
 async function menuLogout() {
   if (!await showConfirm('Sair do sistema', 'Deseja realmente sair do sistema?', { okText: 'Sair' })) return;
@@ -163,16 +124,6 @@ function initMenuSidebar(user) {
   if (avatar) avatar.textContent = user.username.charAt(0).toUpperCase();
   if (nameEl) nameEl.textContent = capitalizeName(user.username);
   if (roleEl) roleEl.innerHTML = getSectorBadge(user);
-
-  // Módulos por acessos
-  const acessos = user.isSuperAdmin
-    ? ['chamados', 'materiais', 'inventario', 'rotinas', 'configuracoes']
-    : (user.acessos || ['chamados']);
-
-  ['materiais', 'inventario', 'rotinas'].forEach(mod => {
-    const el = document.getElementById('sidebar-mod-' + mod);
-    if (el) el.style.display = (user.isSuperAdmin || acessos.includes(mod)) ? 'flex' : 'none';
-  });
 
   // Configurações — só admins
   const configBtn = document.getElementById('sidebar-config-btn');

@@ -8,6 +8,7 @@
 const INFRA_PLANTAS = [
     { key: '1-pavimento', nome: '1º Pavimento' },
     { key: '2-pavimento', nome: '2º Pavimento' },
+    { key: 'producao', nome: 'Produção', extra: true },   // área fabril (fica fora do "Criar 1º e 2º pavimento")
 ];
 const INFRA_MATERIAIS = [
     { key: 'alvenaria', label: 'Alvenaria', esp: 0.15 },
@@ -122,6 +123,27 @@ function _mpAltModelo(a, key) {
 }
 function _mpMovelBloqueiaVisao(a, key) { return (_mpAltModelo(a, key) || 0) >= MP_ALT_BLOQUEIO; }
 function _mpMovelAlto(a, m) { return m.alt != null ? m.alt >= MP_ALT_BLOQUEIO : _mpMovelBloqueiaVisao(a, m.m); }
+// Prédio da área (o Wi-Fi não atravessa de um para o outro) e cálculo de visão com altura
+function _mpPredio(a) { return (a && a.predio) || 'adm'; }
+function _mpAlturas(a) { return !!(a && a.alturas); }
+function _mpSetAlturas(v) {
+    if (!_mpEdit) return;
+    _mpPushUndo(); _mpDraft.alturas = !!v;
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+function _mpSetAltCam(v) {
+    if (!_mpEdit) return;
+    const n = parseFloat(String(v).replace(',', '.'));
+    _mpPushUndo();
+    if (v === '' || v == null) delete _mpDraft.altCam; else if (n >= 0.5 && n <= 40) _mpDraft.altCam = _mpR(n, 2);
+    _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
+}
+// Campo numérico opcional (vazio = padrão) usado nas alturas
+function _mpNumOpc(v, min, max) {
+    if (v === '' || v == null) return null;
+    const n = parseFloat(String(v).replace(',', '.'));
+    return (n >= min && n <= max) ? _mpR(n, 2) : undefined;
+}
 function _mpSetDwg(v) {
     if (!_mpEdit) return;
     _mpPushUndo(); _mpDraft.usarDwg = !!v;
@@ -498,6 +520,10 @@ function _mpPortaPrev(v) {
     _mpPortaPrevInv = v; _mpRender();
 }
 
+function _mpCampoAlt(lbl, val, ph, campo) {
+    return `<label class="infra-lbl">${lbl} <span class="infra-lbl-opt">opcional</span></label>
+      <input class="infra-inp infra-mono" type="number" step="0.05" value="${val != null ? val : ''}" placeholder="${ph}" onchange="_mpSetProp('${campo}', this.value)">`;
+}
 function _mpPainelCamadas() {
     const item = (k, lbl) => `<label class="mp-chk"><input type="checkbox" ${_mpCam[k] ? 'checked' : ''} onchange="_mpCamada('${k}', this.checked)"> ${lbl}</label>`;
     const leg = INFRA_MATERIAIS.map(m => `<span class="mp-leg"><i class="mp-mat-${m.key}"></i>${m.label}</span>`).join('')
@@ -515,6 +541,11 @@ function _mpPainelCamadas() {
         ? `<label class="mp-chk"><input type="checkbox" ${a.usarDwg ? 'checked' : ''} onchange="_mpSetDwg(this.checked)"> Usar paredes do DWG no cálculo</label>
            <div class="mp-dica">Desligado: Wi-Fi e câmeras consideram só as paredes e portas desenhadas e os móveis altos.</div>`
         : `<div class="mp-kv"><span>Paredes do DWG no cálculo</span><b>${a.usarDwg ? 'Sim' : 'Não'}</b></div>`}
+      ${_mpEdit
+        ? `<label class="mp-chk"><input type="checkbox" ${a.alturas ? 'checked' : ''} onchange="_mpSetAlturas(this.checked)"> Câmeras: cálculo com altura</label>
+           ${a.alturas ? `<label class="infra-lbl">Altura padrão das câmeras (m)</label><input class="infra-inp infra-mono" type="number" step="0.1" value="${a.altCam != null ? a.altCam : ''}" placeholder="${CF_ALT_CAM}" onchange="_mpSetAltCam(this.value)">` : ''}
+           <div class="mp-dica">Ligado: considera a altura da câmera, das paredes e móveis e o nível do piso das salas.</div>`
+        : `<div class="mp-kv"><span>Câmeras: cálculo com altura</span><b>${a.alturas ? 'Sim · ' + String(a.altCam || CF_ALT_CAM).replace('.', ',') + ' m' : 'Não'}</b></div>`}
       ${a.atualizadoPor ? `<div class="mp-kv"><span>Atualizado por</span><b>${_infraEsc(a.atualizadoPor)}</b></div>` : ''}`;
 }
 function _mpCamada(k, v) {
@@ -625,6 +656,7 @@ function _mpPainelSel() {
           <select class="infra-inp" onchange="_mpSetProp('mat', this.value)">${INFRA_PORTAS.map(m => `<option value="${m.key}" ${w.mat === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
           <label class="infra-lbl">Normalmente</label>
           <div class="vt-seg"><button type="button" class="${w.aberta ? '' : 'on'}" onclick="_mpSetProp('aberta', false)">Fechada</button><button type="button" class="${w.aberta ? 'on' : ''}" onclick="_mpSetProp('aberta', true)">Aberta</button></div>
+          ${_mpAlturas(a) ? _mpCampoAlt('Altura (m)', w.alt, 'padrão ' + String(CF_ALT_PORTA).replace('.', ','), 'altp') : ''}
           <div class="mp-acts"><button type="button" class="btn-secondary" onmouseenter="_mpPortaPrev(true)" onmouseleave="_mpPortaPrev(false)" onclick="_mpPortaPrevInv=false;_mpPortaPrevTrava=true;_mpSetProp('lado')">Inverter lado da abertura</button></div>
           <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir porta</button></div>
           <div class="mp-dica">Na Vista Técnica, clique na porta para abrir ou fechar (só para análise).</div>`;
@@ -634,6 +666,7 @@ function _mpPainelSel() {
           <select class="infra-inp" onchange="_mpSetProp('mat', this.value)">${INFRA_MATERIAIS.map(m => `<option value="${m.key}" ${w.mat === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
           <label class="infra-lbl">Espessura (m)</label>
           <input class="infra-inp infra-mono" type="number" step="0.01" min="0.02" max="1" value="${w.esp}" onchange="_mpSetProp('esp', this.value)">
+          ${_mpAlturas(a) ? _mpCampoAlt('Altura (m)', w.alt, 'padrão ' + CF_ALT_PAREDE, 'altp') : ''}
           <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir parede</button></div>`;
     }
     if (s.k === 'sala') {
@@ -645,6 +678,7 @@ function _mpPainelSel() {
           <label class="infra-lbl">Setor</label>
           <select class="infra-inp" onchange="_mpSetProp('setor', this.value)"><option value="">—</option>${setores}</select>
           <div class="mp-kv"><span>Área</span><b>${_mpR(_mpArea(sl.pts), 1)} m²</b></div>
+          ${_mpAlturas(a) ? _mpCampoAlt('Nível do piso (m)', sl.nivel, 'sem nível', 'nivel') + '<div class="mp-dica">Cota do piso (como no projeto). Fora das salas vale o nível da sala mais próxima.</div>' : ''}
           <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir sala</button></div>`;
     }
     if (s.k === 'movel') {
@@ -660,7 +694,9 @@ function _mpPainelSel() {
             <div><label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label><input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)"></div>
             <div><label class="infra-lbl">Altura (m) <span class="infra-lbl-opt">opcional</span></label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" max="20" value="${m.alt != null ? m.alt : ''}" placeholder="${(() => { const d = grupo ? null : _mpAltModelo(a, m.m); return d ? 'padrão ' + d : '—'; })()}" onchange="_mpSetProp('alt', this.value)"></div>
           </div>
-          ${_mpMovelAlto(a, m) ? '<div class="mp-dica">Com 1,50 m ou mais: tapa a visão das câmeras.</div>' : ''}
+          ${_mpAlturas(a)
+            ? _mpCampoAlt('Começa a (m) do chão', m.base, '0 (no chão)', 'base') + '<div class="mp-dica">Tapa a visão das câmeras só na faixa de altura que ocupa (base até a altura).</div>'
+            : (_mpMovelAlto(a, m) ? '<div class="mp-dica">Com 1,50 m ou mais: tapa a visão das câmeras.</div>' : '')}
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('espelhar')">Espelhar</button><button type="button" class="btn-secondary" onclick="_mpSetProp('original')">Tamanho original</button></div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>
           <div class="mp-dica">Arraste as al\u00e7as quadradas para mudar o tamanho (Shift mant\u00e9m a propor\u00e7\u00e3o).</div>
@@ -1068,7 +1104,7 @@ function _mpMove(ev) {
         if (!D.c) return;
         const t = (D.c.dir || 0) * Math.PI / 180;
         const d = (p.x - D.c.x) * Math.sin(t) - (p.y - D.c.y) * Math.cos(t);
-        D.c.alc = Math.max(1, Math.min(50, Math.round(d * 2) / 2)); D.c.lente = 'outra';
+        D.c.alc = Math.max(1, Math.min(120, Math.round(d * 2) / 2)); D.c.lente = 'outra';
     } else if (D.mode === 'rot' && D.it.k === 'camera') {
         const c = (_mpDraft.cameras || []).find(x => x.camId === D.it.id); if (!c) return;
         let ang = Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI + 90;
@@ -1212,14 +1248,19 @@ function _mpSetProp(campo, v) {
             if (campo === 'aberta' && _mpEhPorta(w)) w.aberta = !!v;
             if (campo === 'lado' && _mpEhPorta(w)) w.lado = -(w.lado || 1);
             if (campo === 'esp') { const n = parseFloat(v); if (n > 0) w.esp = _mpR(n, 3); }
+            if (campo === 'altp') { const n = _mpNumOpc(v, 0.1, 40); if (n === null) delete w.alt; else if (n !== undefined) w.alt = n; }
         } else if (s.k === 'sala') {
             const sl = a.salas.find(x => x.id === s.id); if (!sl) return;
             if (campo === 'nome') sl.nome = (v || '').trim();
             if (campo === 'setor') sl.setor = v || '';
+            if (campo === 'nivel') { const n = _mpNumOpc(v, -1000, 3000); if (n === null) delete sl.nivel; else if (n !== undefined) sl.nivel = n; }
         } else if (s.k === 'movel' && campo === 'alt') {
             const m = a.moveis.find(x => x.id === s.id); if (!m) return;
             const n = parseFloat(String(v).replace(',', '.'));
             if (v === '' || v == null) delete m.alt; else if (n > 0 && n <= 20) m.alt = _mpR(n, 2);
+        } else if (s.k === 'movel' && campo === 'base') {
+            const m = a.moveis.find(x => x.id === s.id); if (!m) return;
+            const n = _mpNumOpc(v, 0, 40); if (n === null || n === 0) delete m.base; else if (n !== undefined) m.base = n;
         } else if (s.k === 'movel' && campo === 'rot') {
             const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = ((parseFloat(v) || 0) % 360 + 360) % 360;
         } else if (s.k === 'movel' && ['largura', 'profundidade', 'espelhar', 'original'].includes(campo)) {
@@ -1592,6 +1633,8 @@ function _mpDadosDaPlanta(key, j) {
         planta: key, imagem: 'img/plantas/' + key + '.png', versaoPlanta: j.versao || 1,
         largura: j.largura, altura: j.altura, pxPorMetro: j.pxPorMetro,
         paredes: _mpClone(j.paredes || []), moveis: _mpClone(j.moveis || []), modelos: _mpClone(j.modelos || {}),
+        salas: _mpClone(j.salas || []),
+        ...(j.predio ? { predio: j.predio } : {}), ...(j.alturas ? { alturas: true } : {}), ...(j.altCam ? { altCam: j.altCam } : {}),
     };
 }
 // Andares de uma versão antiga da planta: sai só o que veio da importação antiga de paredes
@@ -1627,7 +1670,7 @@ async function _mpCriarAndar(nome, plantaKey, importar, ordem) {
         if (!importar) { base.paredes = []; base.moveis = []; base.modelos = {}; }
     }
     const doc = Object.assign(base, {
-        nome, ordem, salas: [], offset: { x: 0, y: 0 }, rev: 1,
+        nome, ordem, salas: base.salas || [], offset: { x: 0, y: 0 }, rev: 1,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp(), criadoPor: currentUser?.username || '',
         atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(), atualizadoPor: currentUser?.username || '',
     });
@@ -1638,7 +1681,7 @@ async function _mpCriarAndaresPadrao() {
     if (!_infraCanManage) return;
     try {
         let ordem = 1, primeiro = null;
-        for (const p of INFRA_PLANTAS) { const id = await _mpCriarAndar(p.nome, p.key, true, ordem++); if (!primeiro) primeiro = id; }
+        for (const p of INFRA_PLANTAS.filter(x => !x.extra)) { const id = await _mpCriarAndar(p.nome, p.key, true, ordem++); if (!primeiro) primeiro = id; }
         _mpAndarId = primeiro; _mpView = null;
         showNotification('Andares criados a partir das plantas! ✅', 'success');
     } catch (err) { console.error('[criar andares]', err); showNotification('Erro ao criar os andares. Verifique as regras do Firestore.', 'error'); }

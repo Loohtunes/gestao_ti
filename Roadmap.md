@@ -2,7 +2,7 @@
 
 > Plataforma interna da Premovale · foco atual: módulo T.I.
 > Prod: `ti.premovale.com.br` (`chamados-p`) · Dev: `chamados-dev-1650a`
-> Última revisão: 03/12/2026
+> Última revisão: 07/12/2026
 
 ## Em andamento
 
@@ -92,10 +92,23 @@
 - [x] Fase 2: áreas sem câmera tracejadas e % de cobertura por sala
 - [ ] Validação da fase 2 no ambiente de teste
 
+### Infraestrutura — Mapa da produção (câmeras)
+> Área fabril no mapa, com cálculo de visão que considera alturas
+- Planta do DWG do engenheiro (cm): módulos coloridos, limite do terreno e taludes; 8 px/m (~608 × 389 m)
+- Módulos 01–09 entram como salas, com o nível do piso do projeto (a confirmar)
+- Câmeras dos DVRs 2 a 5 listadas nessa área; altura padrão de 7 m, ajustável por câmera
+- Ponto visto = pessoa a 1,50 m do piso; parede sem altura = 3 m; porta = 2,10 m
+- [x] Fase 1: área Produção, resolução do cálculo proporcional ao tamanho, Wi-Fi separado por prédio
+- [x] Fase 2: cálculo com altura (câmera, paredes, móveis com base e topo, nível do piso, sombras)
+- [ ] Validação das fases 1 e 2 no ambiente de teste
+- [ ] Fase 3: peças e pistas importadas do DWG; pórticos e pontes rolantes como móveis
+- [ ] Fase 4: ruas internas automáticas (mínimo de 3 m)
+- [ ] Depois: móveis de maquinário (esteiras, silos, reservatórios)
+
 ### Dívida técnica
 > Limpezas e gargalos conhecidos
-- [ ] `loadUltimosRegs()` travando as Rotinas
-- [ ] Código morto do Comercial em 5 arquivos JS
+- [x] `loadUltimosRegs()` travando as Rotinas (falha isolada por consulta; config e registros em paralelo)
+- [x] Código morto da sidebar antiga (botão do Comercial e submenus) em 6 arquivos JS
 - [ ] Regras legadas (`changelog`, `counters`, `_ping`, `infra_tipos`) depois do deploy na produção
 
 ## Em alinhamento

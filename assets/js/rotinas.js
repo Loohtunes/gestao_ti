@@ -12,6 +12,7 @@ let _rotinaTab = 'checklist', _subTab = 'servidor';
 let _impressoras = [], _dvrs = [], _cameras = [], _servidores = [];
 let _historico = [], _histFiltroModulo = 'todos', _histFiltroMes = '';
 let _cftvStatus = {}, _ultimosReg = {}, _histExp = {};
+let _cfgExiste = null;   // { impressoras, dvrs } da leitura da config; null = a leitura falhou
 
 // ── Abas ────────────────────────────────────────────────────────────────────
 function openRotinaTab(tab) {
@@ -40,6 +41,7 @@ async function loadRotinasConfig() {
       db.collection('rotinas_config').doc('cameras').get(),
       db.collection('rotinas_config').doc('servidores').get(),
     ]);
+    _cfgExiste = { impressoras: i.exists, dvrs: dv.exists };
     _impressoras = i.exists ? (i.data().lista || []) : [];
     _dvrs = dv.exists ? (dv.data().lista || []) : [];
     _cameras = c.exists ? (c.data().lista || []) : [];
@@ -69,14 +71,12 @@ async function loadRotinasConfig() {
 }
 
 // ── Seed ─────────────────────────────────────────────────────────────────────
+// Usa o que o loadRotinasConfig ja leu (sem ler os mesmos documentos de novo).
+// Se a leitura da config falhou, nao grava nada: nunca sobrescrever o cadastro por erro de rede.
 async function seedRotinasDados() {
-  const [iSnap, dSnap] = await Promise.all([
-    db.collection('rotinas_config').doc('impressoras').get(),
-    db.collection('rotinas_config').doc('dvrs').get(),
-  ]);
-  if (iSnap.exists && dSnap.exists) return;
+  if (!_cfgExiste || (_cfgExiste.impressoras && _cfgExiste.dvrs)) return;
 
-  if (!iSnap.exists) {
+  if (!_cfgExiste.impressoras) {
     const lista = [
       { id: 'imp01', tipo: 'COLOR', marca: 'Brother', modelo: 'MFC-9330CDW', ip: '205', departamento: 'Engenharia', sn: 'U63480B4J348209', ativo: 'ACATV75577' },
       { id: 'imp02', tipo: 'COLOR', marca: 'HP', modelo: 'M254DW', ip: '209', departamento: 'Comercial', sn: 'BRBSL8R2WB', ativo: 'MAATV75857' },
@@ -98,7 +98,7 @@ async function seedRotinasDados() {
     _impressoras = lista;
   }
 
-  if (!dSnap.exists) {
+  if (!_cfgExiste.dvrs) {
     const dvrs = [
       { id: 'dvr1', nome: 'DVR 1 (ADM)', rack: 'ADM' },
       { id: 'dvr2', nome: 'DVR 2 (Perímetro)', rack: '' },
@@ -1409,18 +1409,21 @@ function renderUltimoReg(tipo) {
   }
 }
 
+// Cada consulta tem o proprio tratamento: se uma falhar, as outras seguem
+// e os checklists aparecem do mesmo jeito (antes, um erro aqui parava a pagina).
 async function loadUltimosRegs() {
+  const ler = (nome, q) => q.get().catch(e => { console.error(`[Rotinas] Falha ao ler o ultimo registro (${nome}):`, e); return null; });
   const [s, i, c] = await Promise.all([
-    db.collection('rotinas_servidor').orderBy('registradoEm', 'desc').limit(1).get(),
-    db.collection('rotinas_impressoras').orderBy('mesAno', 'desc').limit(1).get(),
-    db.collection('rotinas_cftv').orderBy('registradoEm', 'desc').limit(1).get(),
+    ler('servidor', db.collection('rotinas_servidor').orderBy('registradoEm', 'desc').limit(1)),
+    ler('impressoras', db.collection('rotinas_impressoras').orderBy('mesAno', 'desc').limit(1)),
+    ler('cftv', db.collection('rotinas_cftv').orderBy('registradoEm', 'desc').limit(1)),
   ]);
-  if (!s.empty) { const d = s.docs[0].data(); _ultimosReg.servidor = d.data; _ultimosReg.servidor_por = d.registradoPor; }
+  if (s && !s.empty) { const d = s.docs[0].data(); _ultimosReg.servidor = d.data; _ultimosReg.servidor_por = d.registradoPor; }
   // Mesmo documento serve de leitura anterior do checklist: nao refazer a consulta
-  _servidorAnterior = s.empty ? null : s.docs[0].data();
+  _servidorAnterior = (s && !s.empty) ? s.docs[0].data() : null;
   _servidorAnteriorCarregado = true;
-  if (!i.empty) { const d = i.docs[0].data(); _ultimosReg.impressoras = d.mesAno; _ultimosReg.impressoras_por = d.registradoPor; }
-  if (!c.empty) {
+  if (i && !i.empty) { const d = i.docs[0].data(); _ultimosReg.impressoras = d.mesAno; _ultimosReg.impressoras_por = d.registradoPor; }
+  if (c && !c.empty) {
     const d = c.docs[0].data(); _ultimosReg.cftv = d.data; _ultimosReg.cftv_por = d.registradoPor;
     // Persistir o ESTADO das câmeras/DVRs entre relatórios (observações NÃO são carregadas — sempre em branco)
     (d.dvrs || []).forEach(dv => {
@@ -1810,9 +1813,9 @@ function showRotinasToast(msg, type = 'success') {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 async function initRotinas() {
-  await seedRotinasDados();
-  await loadRotinasConfig();
-  await loadUltimosRegs();
+  // Config e ultimos registros sao independentes: uma ida ao Firestore so.
+  await Promise.all([loadRotinasConfig(), loadUltimosRegs()]);
+  try { await seedRotinasDados(); } catch (e) { console.error('[Rotinas] Falha ao criar o cadastro inicial:', e); }
   renderServidoresChecklist();
   // A leitura anterior ja veio junto do loadUltimosRegs — nenhuma ida extra
   // ao Firestore e nenhum await a mais antes do checklist aparecer.
@@ -1854,21 +1857,6 @@ async function _initRotinasPage() {
   if (syncBtn) syncBtn.style.display = user.isSuperAdmin ? 'flex' : 'none';
   const configBtn = document.getElementById('sidebar-config-btn');
   if (configBtn) configBtn.style.display = (user.isAdmin || user.isSuperAdmin) ? 'flex' : 'none';
-  const acessos = user.isSuperAdmin ? ['chamados', 'materiais', 'inventario', 'rotinas'] : (user.acessos || []);
-  ['materiais', 'inventario', 'rotinas'].forEach(mod => {
-    const el = document.getElementById('cs-mod-' + mod);
-    const elSub = document.getElementById('sub-' + mod);
-    const show = (user.isSuperAdmin || acessos.includes(mod)) ? 'flex' : 'none';
-    if (el) el.style.display = show;
-    if (elSub) elSub.style.display = show;
-  });
-
-  // Módulo Comercial — visibilidade na sidebar
-  const canComercial = user.isSuperAdmin || user.isAdminComercial || user.isComercial ||
-    (user.acessos || []).includes('comercial') || (user.acessos || []).includes('adminComercial');
-  const modComercialBtn = document.getElementById('mod-pai-comercial-btn');
-  if (modComercialBtn) modComercialBtn.style.display = canComercial ? 'flex' : 'none';
-  if (typeof initModPai === 'function') initModPai('rotinas');
   const avatar = document.getElementById('cs-sidebar-avatar');
   const nameEl = document.getElementById('cs-sidebar-name');
   const roleEl = document.getElementById('cs-sidebar-role');

@@ -113,6 +113,12 @@ function _vtMascaraCamada(a) {
     const im = _mpImg(a);
     return `<image href="${url}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="vt-dwg"/>`;
 }
+// Passo da grade proporcional ao tamanho da área: 5 cm no administrativo; maior em áreas grandes
+// (a produção tem ~600 × 390 m), para o cálculo continuar rápido.
+const VT_PASSOS = [0.05, 0.1, 0.2, 0.25, 0.5, 1];
+function _vtPassoDe(W, H) { return VT_PASSOS.find(p => (W / p) * (H / p) <= 1.6e6) || 1; }
+// Roteadores só contam no mesmo prédio (administrativo × produção)
+function _vtMesmoPredio(A, andarId) { return _mpPredio(A) === _mpPredio(_mpAndares.find(x => x.id === andarId)); }
 function _vtGrade(a) {
     // Só a planta configurada (paredes/portas desenhadas); paredes do DWG apenas com a chave do andar ligada
     const msk = a.usarDwg ? _vtMascara(a.planta) : null;
@@ -122,13 +128,14 @@ function _vtGrade(a) {
     const portas = (a.paredes || []).filter(_mpEhPorta);
     const key = [a.id, _mpR(W, 3), _mpR(H, 3), msk ? msk.w : 0, JSON.stringify(a.paredes || []), portas.map(w => _vtPortaAberta(w) ? 1 : 0).join('')].join('|');
     const c = _vtGrades[a.id]; if (c && c.key === key) return c;
-    const cols = Math.ceil(W / VT_PASSO), rows = Math.ceil(H / VT_PASSO), g = new Uint8Array(cols * rows);
+    const P = _vtPassoDe(W, H), cel = Math.max(VT_CEL, P * 2);
+    const cols = Math.ceil(W / P), rows = Math.ceil(H / P), g = new Uint8Array(cols * rows);
     if (msk) {
         const fx = msk.w / W, fy = msk.h / H;
         for (let j = 0; j < rows; j++) {
-            const my = Math.min(msk.h - 1, Math.floor((j + 0.5) * VT_PASSO * fy));
+            const my = Math.min(msk.h - 1, Math.floor((j + 0.5) * P * fy));
             for (let i = 0; i < cols; i++) {
-                const mx = Math.min(msk.w - 1, Math.floor((i + 0.5) * VT_PASSO * fx));
+                const mx = Math.min(msk.w - 1, Math.floor((i + 0.5) * P * fx));
                 g[j * cols + i] = msk.g[my * msk.w + mx];
             }
         }
@@ -142,27 +149,28 @@ function _vtGrade(a) {
     }
     // paredes desenhadas: apagam a parede da planta em volta e entram com o material escolhido
     const ps = (a.paredes || []).filter(w => !_mpEhPorta(w));
-    ps.forEach(w => _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, VT_PASSO) + 0.12, v => (v === 1 || v === 2) ? 0 : v));
+    ps.forEach(w => _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, P) + 0.12, v => (v === 1 || v === 2) ? 0 : v, false, P));
     ps.forEach(w => {
         const cl = Math.max(3, VT_CLASSES.indexOf(w.mat || 'alvenaria', 3));
-        _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, VT_PASSO * 0.75), () => cl);
+        _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.1) / 2, P * 0.75), () => cl, false, P);
     });
     // portas: abrem o vão (planta ou parede desenhada) e, fechadas, entram com a perda do tipo
     portas.forEach(w => {
-        _vtPintarSeg(g, cols, rows, w, 0.25, () => 0, true);
-        if (!_vtPortaAberta(w)) { const cl = VT_CLASSES.indexOf(w.mat, 3); if (cl > 0) _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.04) / 2, VT_PASSO * 0.75), () => cl, true); }
+        _vtPintarSeg(g, cols, rows, w, Math.max(0.25, P), () => 0, true, P);
+        if (!_vtPortaAberta(w)) { const cl = VT_CLASSES.indexOf(w.mat, 3); if (cl > 0) _vtPintarSeg(g, cols, rows, w, Math.max((w.esp || 0.04) / 2, P * 0.75), () => cl, true, P); }
     });
-    return (_vtGrades[a.id] = { key, W, H, cols, rows, g });
+    return (_vtGrades[a.id] = { key, W, H, cols, rows, g, passo: P, cel });
 }
 function _vtPortaAberta(w) { return Object.prototype.hasOwnProperty.call(_vtPortas, w.id) ? _vtPortas[w.id] : !!w.aberta; }
-function _vtPintarSeg(g, cols, rows, w, r, f, plano) {
-    const i0 = Math.max(0, Math.floor((Math.min(w.x1, w.x2) - r) / VT_PASSO)), i1 = Math.min(cols - 1, Math.floor((Math.max(w.x1, w.x2) + r) / VT_PASSO));
-    const j0 = Math.max(0, Math.floor((Math.min(w.y1, w.y2) - r) / VT_PASSO)), j1 = Math.min(rows - 1, Math.floor((Math.max(w.y1, w.y2) + r) / VT_PASSO));
+function _vtPintarSeg(g, cols, rows, w, r, f, plano, P) {
+    P = P || VT_PASSO;
+    const i0 = Math.max(0, Math.floor((Math.min(w.x1, w.x2) - r) / P)), i1 = Math.min(cols - 1, Math.floor((Math.max(w.x1, w.x2) + r) / P));
+    const j0 = Math.max(0, Math.floor((Math.min(w.y1, w.y2) - r) / P)), j1 = Math.min(rows - 1, Math.floor((Math.max(w.y1, w.y2) + r) / P));
     const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy || 1e-9, r2 = r * r;
     for (let j = j0; j <= j1; j++) {
-        const py = (j + 0.5) * VT_PASSO;
+        const py = (j + 0.5) * P;
         for (let i = i0; i <= i1; i++) {
-            const px = (i + 0.5) * VT_PASSO;
+            const px = (i + 0.5) * P;
             const t0 = ((px - w.x1) * dx + (py - w.y1) * dy) / L2;
             if (plano && (t0 < 0 || t0 > 1)) continue;   // ponta reta: não come a parede ao lado do vão
             const t = Math.max(0, Math.min(1, t0));
@@ -176,14 +184,14 @@ function _vtPintarSeg(g, cols, rows, w, r, f, plano) {
 function _vtRaio(G, x0, y0, x1, y1, acc) {
     const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
     let l24 = 0, l5 = 0;
-    const n = Math.ceil(L / VT_PASSO);
+    const P = G.passo || VT_PASSO, n = Math.ceil(L / P);
     if (n > 0) {
         const sx = dx / n, sy = dy / n;
-        const k0 = Math.ceil(0.2 / VT_PASSO);       // ignora a parede onde o roteador está fixado
+        const k0 = Math.ceil(0.2 / P);       // ignora a parede onde o roteador está fixado
         let x = x0 + sx * k0, y = y0 + sy * k0, prev = 0;
         const cols = G.cols, rows = G.rows, g = G.g;
         for (let k = k0; k <= n; k++, x += sx, y += sy) {
-            const gi = Math.floor(x / VT_PASSO), gj = Math.floor(y / VT_PASSO);
+            const gi = Math.floor(x / P), gj = Math.floor(y / P);
             const c = (gi >= 0 && gj >= 0 && gi < cols && gj < rows) ? g[gj * cols + gi] : 0;
             if (c !== prev) { if (c) { l24 += VT_A24[c]; l5 += VT_A5[c]; } prev = c; }
         }
@@ -238,11 +246,11 @@ function _vtPerdas(A, G, pos) {
     const key = G.key + '#' + q.x.toFixed(2) + ',' + q.y.toFixed(2) + ',' + df;
     let r = _vtPerdasCache.get(key);
     if (r) { _vtPerdasCache.delete(key); _vtPerdasCache.set(key, r); return r; }
-    const cols = Math.ceil(G.W / VT_CEL), rows = Math.ceil(G.H / VT_CEL), n = cols * rows;
+    const cel = G.cel || VT_CEL, cols = Math.ceil(G.W / cel), rows = Math.ceil(G.H / cel), n = cols * rows;
     const D = new Float32Array(n), L24 = new Float32Array(n), L5 = new Float32Array(n), acc = [0, 0], dz = df * VT_PE_DIREITO;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
         const k = j * cols + i;
-        const d = _vtRaio(G, q.x, q.y, (i + 0.5) * VT_CEL, (j + 0.5) * VT_CEL, acc);
+        const d = _vtRaio(G, q.x, q.y, (i + 0.5) * cel, (j + 0.5) * cel, acc);
         D[k] = Math.max(1, Math.hypot(d, dz));
         L24[k] = acc[0] + df * VT_BANDAS['24'].laje; L5[k] = acc[1] + df * VT_BANDAS['5'].laje;
     }
@@ -260,11 +268,12 @@ function _vtSinalArr(P, r, banda) {
 }
 function _vtCampo(A, banda, comSim) {
     const G = _vtGrade(A); if (!G) return null;
-    const rots = _vtRoteadores(comSim);
+    const rots = _vtRoteadores(comSim).filter(r => _vtMesmoPredio(A, r.pos.andarId));
     const key = G.key + '|' + banda + '|' + rots.map(_vtAssin).join(';');
     let c = _vtCampos.get(key);
     if (c) return c;
-    c = { key, cols: Math.ceil(G.W / VT_CEL), rows: Math.ceil(G.H / VT_CEL), rots, arrs: rots.map(r => _vtSinalArr(_vtPerdas(A, G, r.pos), r, banda)) };
+    const cel = G.cel || VT_CEL;
+    c = { key, cel, cols: Math.ceil(G.W / cel), rows: Math.ceil(G.H / cel), rots, arrs: rots.map(r => _vtSinalArr(_vtPerdas(A, G, r.pos), r, banda)) };
     _vtCampos.set(key, c);
     while (_vtCampos.size > 8) _vtCampos.delete(_vtCampos.keys().next().value);
     return c;
@@ -279,7 +288,7 @@ function _vtSinalPonto(A, G, r, x, y, banda) {
 function _vtMelhorPonto(A, x, y, banda, rots, soId) {
     const G = _vtGrade(A); if (!G) return null;
     let best = null, id = null;
-    rots.forEach(r => { if (soId && r.id !== soId) return; const v = _vtSinalPonto(A, G, r, x, y, banda); if (best === null || v > best) { best = v; id = r.id; } });
+    rots.forEach(r => { if ((soId && r.id !== soId) || !_vtMesmoPredio(A, r.pos.andarId)) return; const v = _vtSinalPonto(A, G, r, x, y, banda); if (best === null || v > best) { best = v; id = r.id; } });
     return best === null ? null : { v: best, id };
 }
 
@@ -367,7 +376,7 @@ function _vtCamadaCalor(a, s) {
     if (!c || !c.rots.length) return '';
     const sel = _vtSelecao(c.rots); if (!sel.length) return '';
     const im = _vtImagens(c, sel, _vtOff(_vt.banda), _vt.banda);
-    const w = c.cols * VT_CEL, h = c.rows * VT_CEL;
+    const w = c.cols * c.cel, h = c.rows * c.cel;
     return `<image href="${im.calor}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" class="vt-calor"/>` +
         (im.interf ? `<image href="${im.interf}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" class="vt-interf"/>` : '');
 }
@@ -579,18 +588,19 @@ function _vtFocarRot(id) {
 }
 
 // ── Relatório ────────────────────────────────────────────────────────────────
-function _vtSalasCel(A, cols, rows) {
+function _vtSalasCel(A, cols, rows, cel) {
+    cel = cel || VT_CEL;
     const salas = A.salas || [];
-    const key = A.id + '|' + cols + '|' + JSON.stringify(salas.map(s => s.pts));
+    const key = A.id + '|' + cols + '|' + cel + '|' + JSON.stringify(salas.map(s => s.pts));
     const c = _vtSalasCache[A.id]; if (c && c.key === key) return c.arr;
     const arr = new Int16Array(cols * rows).fill(-1);
     salas.forEach((sl, si) => {
         const pts = sl.pts || []; if (pts.length < 3) return;
         const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-        const i0 = Math.max(0, Math.floor(Math.min(...xs) / VT_CEL)), i1 = Math.min(cols - 1, Math.floor(Math.max(...xs) / VT_CEL));
-        const j0 = Math.max(0, Math.floor(Math.min(...ys) / VT_CEL)), j1 = Math.min(rows - 1, Math.floor(Math.max(...ys) / VT_CEL));
+        const i0 = Math.max(0, Math.floor(Math.min(...xs) / cel)), i1 = Math.min(cols - 1, Math.floor(Math.max(...xs) / cel));
+        const j0 = Math.max(0, Math.floor(Math.min(...ys) / cel)), j1 = Math.min(rows - 1, Math.floor(Math.max(...ys) / cel));
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-            const x = (i + 0.5) * VT_CEL, y = (j + 0.5) * VT_CEL; let dentro = false;
+            const x = (i + 0.5) * cel, y = (j + 0.5) * cel; let dentro = false;
             for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
                 const [xa, ya] = pts[a], [xb, yb] = pts[b];
                 if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) dentro = !dentro;
@@ -604,7 +614,7 @@ function _vtSalasCel(A, cols, rows) {
 function _vtResumo(A, banda, comSim) {
     const c = _vtCampo(A, banda, comSim); if (!c || !c.rots.length) return null;
     const off = _vtOff(banda), lim = VT_LIMIAR_INTERF - off;
-    const sc = _vtSalasCel(A, c.cols, c.rows), salasA = A.salas || [], temSalas = salasA.length > 0;
+    const sc = _vtSalasCel(A, c.cols, c.rows, c.cel), salasA = A.salas || [], temSalas = salasA.length > 0;
     const nr = c.rots.length, n = c.cols * c.rows;
     const faixas = VT_FAIXAS.map(() => 0); let tot = 0;
     const salas = salasA.map(sl => ({ sl, n: 0, soma: 0, fraco: 0, critico: 0 }));
@@ -621,7 +631,7 @@ function _vtResumo(A, banda, comSim) {
             for (let j = i + 1; j < nr; j++) if (c.arrs[j][k] >= lim) ouve[i][j]++;
         }
     }
-    const a2 = VT_CEL * VT_CEL;
+    const a2 = c.cel * c.cel;
     const pares = [];
     for (let i = 0; i < nr; i++) for (let j = i + 1; j < nr; j++) {
         const A1 = c.rots[i], B1 = c.rots[j];

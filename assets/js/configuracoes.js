@@ -1320,27 +1320,6 @@ function initConfigSidebar(user) {
   if (avatar) avatar.textContent = user.username.charAt(0).toUpperCase();
   if (nameEl) nameEl.textContent = capitalizeName(user.username);
   if (roleEl) roleEl.innerHTML = getSectorBadge(user);
-
-  // Módulos por acessos
-  const acessos = user.isSuperAdmin
-    ? ['chamados', 'materiais', 'inventario', 'rotinas']
-    : (user.acessos || ['chamados']);
-
-  ['materiais', 'inventario', 'rotinas'].forEach(mod => {
-    const el = document.getElementById('cs-mod-' + mod);
-    const elSub = document.getElementById('sub-' + mod);
-    const show = acessos.includes(mod) ? 'flex' : 'none';
-    if (el) el.style.display = show;
-    if (elSub) elSub.style.display = show;
-  });
-
-  // Módulo Comercial — visibilidade na sidebar
-  const canComercial = user.isSuperAdmin || user.isAdminComercial || user.isComercial ||
-    (user.acessos || []).includes('comercial') || (user.acessos || []).includes('adminComercial');
-  const modComercialBtn = document.getElementById('mod-pai-comercial-btn');
-  if (modComercialBtn) modComercialBtn.style.display = canComercial ? 'flex' : 'none';
-
-  if (typeof initModPai === 'function') initModPai(null);
 }
 
 function toggleMenuSidebar() {

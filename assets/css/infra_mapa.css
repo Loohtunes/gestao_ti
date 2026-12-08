@@ -1241,6 +1241,15 @@ html.dark-mode .mp-movel {
     pointer-events: none;
 }
 
+.cf-cone.cf-cone3 {
+    fill: none;
+}
+
+.cf-vis {
+    pointer-events: none;
+    image-rendering: pixelated;
+}
+
 .cf-cone.sel {
     fill-opacity: 0.26;
     stroke-opacity: 0.95;

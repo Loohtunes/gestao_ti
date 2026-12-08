@@ -21,6 +21,9 @@ const CF_STATUS = {
 };
 const CF_ICONE = '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>';
 const CF_PULO = 0.2;   // ignora a parede onde a câmera está fixada (m)
+// Cálculo com altura (chave do andar): câmera na altura de instalação; o ponto "visto" é uma
+// pessoa a CF_ALVO m do piso; paredes, portas e móveis tapam só a faixa de altura que ocupam.
+const CF_ALVO = 1.5, CF_ALT_CAM = 2.7, CF_ALT_PAREDE = 3, CF_ALT_PORTA = 2.1;
 
 let _cfIniciado = false;
 let _cfDvrs = [], _cfCams = [], _cfRel = null, _cfRelOk = false;
@@ -33,7 +36,10 @@ const CF_COBRE = ['ATIVO', 'INTERMITENTE'];   // status que contam como "monitor
 const CF_COB_PXM = 10;    // resolução do cálculo de cobertura (10 cm)
 let _cfCobCache = { key: '' };
 const _cfGrades = {};
+const _cfGrades3 = {};
 const _cfCones = new Map();
+const _cfVis3Cache = new Map();
+const _cfVisImgs = new Map();
 
 // ── Dados da Rotinas ─────────────────────────────────────────────────────────
 function _cfIniciar() {
@@ -54,6 +60,12 @@ function _cfEntrar() { _cfIniciar(); }
 function _cfCad(camId) { return _cfCams.find(c => c.id === camId) || null; }
 function _cfDvr(id) { return _cfDvrs.find(d => d.id === id) || null; }
 function _cfDoAdm(c) { return String(c.rack || '').trim().toUpperCase() === 'ADM'; }
+// Câmeras da área aberta: no administrativo, rack ADM; na produção, as demais
+function _cfDoEscopo(c) {
+    const A = (_mpEdit && _mpDraft) ? _mpDraft : (typeof _mpAndar === 'function' ? _mpAndar() : null);
+    return _mpPredio(A) === 'producao' ? !_cfDoAdm(c) : _cfDoAdm(c);
+}
+function _cfAltCam(a, c) { return c.h != null ? c.h : (a.altCam || CF_ALT_CAM); }
 function _cfNome(camId) { const c = _cfCad(camId); return c ? c.nome : 'Câmera removida da Rotinas'; }
 function _cfStatusDe(camId) {
     for (const d of (_cfRel && _cfRel.dvrs) || []) {
@@ -124,17 +136,165 @@ function _cfGrade(a) {
     for (let k = 0; k < g.length; k++) g[k] = (G.g[k] && !vidro.has(G.g[k])) ? 1 : 0;
     obs.forEach(o => {
         const r = o.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), R = Math.hypot(o.w, o.h) / 2;
-        const i0 = Math.max(0, Math.floor((o.x - R) / VT_PASSO)), i1 = Math.min(G.cols - 1, Math.floor((o.x + R) / VT_PASSO));
-        const j0 = Math.max(0, Math.floor((o.y - R) / VT_PASSO)), j1 = Math.min(G.rows - 1, Math.floor((o.y + R) / VT_PASSO));
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-            const dx = (i + 0.5) * VT_PASSO - o.x, dy = (j + 0.5) * VT_PASSO - o.y;
-            if (Math.abs(dx * c + dy * s) <= o.w / 2 && Math.abs(-dx * s + dy * c) <= o.h / 2) g[j * G.cols + i] = 1;
-        }
+        _cfPintarRet(G, o, k => { g[k] = 1; });
     });
-    return (_cfGrades[a.id] = { key, cols: G.cols, rows: G.rows, g });
+    return (_cfGrades[a.id] = { key, cols: G.cols, rows: G.rows, passo: G.passo, g });
+}
+// Células cobertas por um retângulo girado (sempre pelo menos a do centro)
+function _cfPintarRet(G, o, f) {
+    const P = G.passo, r = (o.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), R = Math.hypot(o.w, o.h) / 2;
+    const i0 = Math.max(0, Math.floor((o.x - R) / P)), i1 = Math.min(G.cols - 1, Math.floor((o.x + R) / P));
+    const j0 = Math.max(0, Math.floor((o.y - R) / P)), j1 = Math.min(G.rows - 1, Math.floor((o.y + R) / P));
+    let algum = false;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const dx = (i + 0.5) * P - o.x, dy = (j + 0.5) * P - o.y;
+        if (Math.abs(dx * c + dy * s) <= o.w / 2 && Math.abs(-dx * s + dy * c) <= o.h / 2) { f(j * G.cols + i); algum = true; }
+    }
+    if (!algum) { const i = Math.floor(o.x / P), j = Math.floor(o.y / P); if (i >= 0 && j >= 0 && i < G.cols && j < G.rows) f(j * G.cols + i); }
+}
+
+// ── Cálculo com altura ───────────────────────────────────────────────────────
+// Móveis com altura (qualquer altura): faixa de base a topo, acima do piso
+function _cfObstaculos3(a) {
+    const out = [];
+    (a.moveis || []).forEach(m => {
+        const md = _mpModelo(a, m.m); if (!md) return;
+        const r = (m.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), sx = m.sx || 1, sy = m.sy || 1, base = m.base || 0;
+        if (m.alt != null || !Array.isArray(md.partes)) {
+            const top = m.alt != null ? m.alt : _mpAltModelo(a, m.m);
+            if (!(top > base)) return;
+            const tm = _mpTamMovel(a, m);
+            out.push({ x: m.x, y: m.y, w: tm.w, h: tm.h, rot: m.rot || 0, base, top });
+            return;
+        }
+        md.partes.forEach(p => {
+            const top = _mpAltModelo(a, p.m); if (!(top > base)) return;
+            const pm = _mpModelo(a, p.m) || {};
+            const px = p.x * sx, py = p.y * sy;
+            out.push({ x: m.x + px * c - py * s, y: m.y + px * s + py * c, w: (pm.w || 1) * Math.abs((p.sx || 1) * sx), h: (pm.h || 1) * Math.abs((p.sy || 1) * sy), rot: (p.rot || 0) + (m.rot || 0), base, top });
+        });
+    });
+    return out;
+}
+// Grade com altura: Z = nível do piso; T = topo do que fica no chão; EB/ET = faixa do que fica no alto
+function _cfGrade3(a) {
+    const G = _vtGrade(a); if (!G) return null;
+    const obs = _cfObstaculos3(a);
+    const salas = (a.salas || []).filter(sl => sl.nivel != null && (sl.pts || []).length >= 3).map(sl => [sl.nivel, sl.pts]);
+    const key = G.key + '#3#' + JSON.stringify(obs) + '#' + JSON.stringify(salas);
+    const c0 = _cfGrades3[a.id]; if (c0 && c0.key === key) return c0;
+    const { cols, rows, passo: P } = G, n = cols * rows;
+    const Z = new Float32Array(n), T = new Float32Array(n), EB = new Float32Array(n), ET = new Float32Array(n);
+    // piso: nível de cada sala; fora delas, o da sala mais próxima
+    if (salas.length) {
+        const tem = new Uint8Array(n), fila = new Int32Array(n); let ini = 0, fim = 0;
+        salas.forEach(([nv, pts]) => {
+            const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+            const i0 = Math.max(0, Math.floor(Math.min(...xs) / P)), i1 = Math.min(cols - 1, Math.floor(Math.max(...xs) / P));
+            const j0 = Math.max(0, Math.floor(Math.min(...ys) / P)), j1 = Math.min(rows - 1, Math.floor(Math.max(...ys) / P));
+            for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+                const x = (i + 0.5) * P, y = (j + 0.5) * P; let dentro = false;
+                for (let q = 0, w = pts.length - 1; q < pts.length; w = q++) {
+                    const [xa, ya] = pts[q], [xb, yb] = pts[w];
+                    if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) dentro = !dentro;
+                }
+                if (dentro) { const k = j * cols + i; Z[k] = nv; if (!tem[k]) { tem[k] = 1; fila[fim++] = k; } }
+            }
+        });
+        if (!fim) { const nv = salas[0][0]; Z.fill(nv); }
+        while (ini < fim) {
+            const k = fila[ini++], i = k % cols;
+            const viz = [i > 0 ? k - 1 : -1, i < cols - 1 ? k + 1 : -1, k - cols, k + cols];
+            for (const v of viz) if (v >= 0 && v < n && !tem[v]) { tem[v] = 1; Z[v] = Z[k]; fila[fim++] = v; }
+        }
+    }
+    // paredes e portas fechadas (vidro e porta aberta não tapam)
+    const vidro = new Set([VT_CLASSES.indexOf('vidro'), VT_CLASSES.indexOf('porta-vidro')]);
+    for (let k = 0; k < n; k++) if (G.g[k] && !vidro.has(G.g[k])) T[k] = CF_ALT_PAREDE;
+    (a.paredes || []).forEach(w => {
+        const porta = _mpEhPorta(w);
+        if (porta ? (_vtPortaAberta(w) || w.mat === 'porta-vidro') : w.mat === 'vidro') return;
+        const alt = w.alt != null ? w.alt : (porta ? CF_ALT_PORTA : null); if (alt == null) return;
+        _vtPintarSeg(T, cols, rows, w, Math.max((w.esp || 0.1) / 2, P * 0.75), v => (v > 0 || porta) ? alt : v, porta, P);
+    });
+    obs.forEach(o => _cfPintarRet(G, o, k => {
+        if (o.base > 0.01) { EB[k] = ET[k] > 0 ? Math.min(EB[k], o.base) : o.base; ET[k] = Math.max(ET[k], o.top); }
+        else T[k] = Math.max(T[k], o.top);
+    }));
+    return (_cfGrades3[a.id] = { key, cols, rows, passo: P, Z, T, EB, ET });
+}
+// Visão de uma câmera, raio a raio: um ponto é visto se a linha da câmera até a pessoa passa
+// acima de tudo o que veio antes (piso, paredes, móveis) e fora da faixa dos objetos no alto.
+// Atrás de um obstáculo baixo a visão volta mais adiante (sombra), por isso é guardado ponto a ponto.
+function _cfVis3(a, c) {
+    const G = _cfGrade3(a); if (!G) return null;
+    const lim = Array.isArray(c.lim) && c.lim.length >= 2 ? c.lim : null;
+    const h = _cfAltCam(a, c);
+    const key = G.key.length + ':' + G.key.slice(-80) + '|' + [c.x, c.y, c.dir || 0, c.ab, c.alc, h].join(',') + '|' + (lim ? JSON.stringify(lim) : '');
+    const hit = _cfVis3Cache.get(key); if (hit) return hit;
+    const P = G.passo, ab = Math.max(5, Math.min(180, c.ab || 90)), alc = Math.max(0.5, c.alc || 10);
+    const n = Math.max(8, Math.min(2400, Math.ceil(ab * Math.PI / 180 * alc / P)));
+    const kn = Math.floor(alc / P), k0 = Math.max(1, Math.ceil(CF_PULO / P)), K = kn + 1;
+    const ci = Math.floor(c.x / P), cj = Math.floor(c.y / P);
+    const zc = ((ci >= 0 && cj >= 0 && ci < G.cols && cj < G.rows) ? G.Z[cj * G.cols + ci] : 0) + h;
+    const flags = new Uint8Array((n + 1) * K), pts = [[c.x, c.y]];
+    for (let i = 0; i <= n; i++) {
+        const t = ((c.dir || 0) - ab / 2 + ab * i / n) * Math.PI / 180, vx = Math.sin(t), vy = -Math.cos(t);
+        const dLim = lim ? _cfLimEm(lim, i / n) : alc;
+        let hor = -Infinity, ints = null, dmax = k0 * P;
+        for (let k = k0; k <= kn; k++) {
+            const s = k * P; if (s > dLim + 1e-9) break;
+            const gi = Math.floor((c.x + vx * s) / P), gj = Math.floor((c.y + vy * s) / P);
+            if (gi < 0 || gj < 0 || gi >= G.cols || gj >= G.rows) continue;
+            const q = gj * G.cols + gi, z = G.Z[q];
+            const ts = (z + CF_ALVO - zc) / s;
+            let vis = ts > hor;
+            if (vis && ints) for (let m = 0; m < ints.length; m += 2) if (ts >= ints[m] && ts <= ints[m + 1]) { vis = false; break; }
+            if (vis) { flags[i * K + k] = 1; dmax = s; }
+            const sl = (z + G.T[q] - zc) / s; if (sl > hor) hor = sl;
+            if (G.ET[q] > 0) (ints = ints || []).push((z + G.EB[q] - zc) / s, (z + G.ET[q] - zc) / s);
+        }
+        pts.push([c.x + vx * dmax, c.y + vy * dmax]);
+    }
+    const r = { n, K, k0, P, ab, alc, flags, pts };
+    if (_cfVis3Cache.size > 300) _cfVis3Cache.clear();
+    _cfVis3Cache.set(key, r);
+    return r;
+}
+// Percorre os pixels (tamanho 1/pxm m) em volta da câmera e chama f(px, py) nos que ela enxerga
+function _cfVisPixels(c, V, pxm, f) {
+    const x0 = Math.floor((c.x - V.alc) * pxm), x1 = Math.ceil((c.x + V.alc) * pxm);
+    const y0 = Math.floor((c.y - V.alc) * pxm), y1 = Math.ceil((c.y + V.alc) * pxm);
+    const ini = (c.dir || 0) - V.ab / 2;
+    for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+        const dx = (px + 0.5) / pxm - c.x, dy = (py + 0.5) / pxm - c.y, d = Math.hypot(dx, dy);
+        if (d > V.alc || d < V.k0 * V.P) continue;
+        const rel = ((Math.atan2(dx, -dy) * 180 / Math.PI - ini) % 360 + 360) % 360;
+        if (rel > V.ab) continue;
+        const i = Math.round(rel / V.ab * V.n), k = Math.min(V.K - 1, Math.round(d / V.P));
+        if (V.flags[i * V.K + k]) f(px, py);
+    }
+}
+function _cfVisImg(a, c, cor) {
+    const V = _cfVis3(a, c); if (!V) return null;
+    const pxm = Math.min(1 / V.P, 500 / (2 * V.alc));
+    const key = V.pts.length + ':' + V.flags.length + ':' + [c.x, c.y, c.dir || 0, c.ab, c.alc, _cfAltCam(a, c), cor, JSON.stringify(c.lim || null)].join(',') + ':' + (_cfGrades3[a.id] || {}).key?.length;
+    let u = _cfVisImgs.get(key); if (u) return u;
+    const x0 = Math.floor((c.x - V.alc) * pxm), y0 = Math.floor((c.y - V.alc) * pxm);
+    const w = Math.ceil((c.x + V.alc) * pxm) - x0, hh = Math.ceil((c.y + V.alc) * pxm) - y0;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+    const ctx = cv.getContext('2d'), im = ctx.createImageData(w, hh), d = im.data;
+    const rgb = [1, 3, 5].map(k => parseInt(cor.slice(k, k + 2), 16));
+    _cfVisPixels(c, V, pxm, (px, py) => { const k = ((py - y0) * w + (px - x0)) * 4; d[k] = rgb[0]; d[k + 1] = rgb[1]; d[k + 2] = rgb[2]; d[k + 3] = 72; });
+    ctx.putImageData(im, 0, 0);
+    u = { url: cv.toDataURL(), x: x0 / pxm, y: y0 / pxm, w: w / pxm, h: hh / pxm };
+    if (_cfVisImgs.size > 200) _cfVisImgs.clear();
+    _cfVisImgs.set(key, u);
+    return u;
 }
 // Polígono do que a câmera enxerga: raios dentro da abertura, parando no 1º obstáculo
 function _cfCone(a, c) {
+    if (_mpAlturas(a)) { const V = _cfVis3(a, c); return V ? V.pts : [[c.x, c.y]]; }
     const G = _cfGrade(a);
     const lim = Array.isArray(c.lim) && c.lim.length >= 2 ? c.lim : null;
     const key = (G ? G.key : 'sem-grade') + '|' + [c.x, c.y, c.dir || 0, c.ab, c.alc].join(',') + '|' + (lim ? JSON.stringify(lim) : '');
@@ -142,7 +302,8 @@ function _cfCone(a, c) {
     const ab = Math.max(5, Math.min(180, c.ab || 90)), alc = Math.max(0.5, c.alc || 10);
     const n = Math.max(8, Math.ceil(ab / 0.75));
     const pts = [[c.x, c.y]];
-    const k0 = Math.ceil(CF_PULO / VT_PASSO), kn = Math.floor(alc / VT_PASSO);
+    const P = G ? G.passo : VT_PASSO;
+    const k0 = Math.ceil(CF_PULO / P), kn = Math.floor(alc / P);
     for (let i = 0; i <= n; i++) {
         const t = ((c.dir || 0) - ab / 2 + ab * i / n) * Math.PI / 180;
         const vx = Math.sin(t), vy = -Math.cos(t);
@@ -150,10 +311,10 @@ function _cfCone(a, c) {
         if (lim) d = _cfLimEm(lim, i / n);   // fim da visão ajustado à mão
         else if (G) {
             for (let k = k0; k <= kn; k++) {
-                const x = c.x + vx * k * VT_PASSO, y = c.y + vy * k * VT_PASSO;
-                const gi = Math.floor(x / VT_PASSO), gj = Math.floor(y / VT_PASSO);
+                const x = c.x + vx * k * P, y = c.y + vy * k * P;
+                const gi = Math.floor(x / P), gj = Math.floor(y / P);
                 if (gi < 0 || gj < 0 || gi >= G.cols || gj >= G.rows) continue;
-                if (G.g[gj * G.cols + gi]) { d = k * VT_PASSO; break; }
+                if (G.g[gj * G.cols + gi]) { d = k * P; break; }
             }
         }
         pts.push([c.x + vx * d, c.y + vy * d]);
@@ -200,7 +361,7 @@ function _cfArrastar(D, p, ev) {
     } else if (D.k === 'h-lim' && Array.isArray(c.lim) && c.lim[D.i]) {
         const t = ((c.dir || 0) - c.ab / 2 + c.ab * c.lim[D.i].f) * Math.PI / 180;
         const d = (p.x - c.x) * Math.sin(t) - (p.y - c.y) * Math.cos(t);
-        c.lim[D.i].d = _mpR(Math.max(0.3, Math.min(50, d)), 2);
+        c.lim[D.i].d = _mpR(Math.max(0.3, Math.min(120, d)), 2);
     }
 }
 
@@ -208,52 +369,59 @@ function _cfArrastar(D, p, ev) {
 function _cfCobertura(a) {
     const salas = (a.salas || []).filter(sl => (sl.pts || []).length >= 3);
     const cams = (a.cameras || []).filter(c => CF_COBRE.includes(_cfStatusDe(c.camId).key));
-    const G = _cfGrade(a);
-    const key = [a.id, G ? G.key.length + ':' + G.key.slice(-40) : '-', JSON.stringify(cams), JSON.stringify(salas.map(s => [s.id, s.pts])),
+    const alt = _mpAlturas(a), G = alt ? _cfGrade3(a) : _cfGrade(a);
+    const key = [a.id, alt ? 'A' + (a.altCam || '') : '', G ? G.key.length + ':' + G.key.slice(-40) : '-', JSON.stringify(cams), JSON.stringify(salas.map(s => [s.id, s.pts, s.nivel])),
         cams.map(c => _cfStatusDe(c.camId).key).join(',')].join('|');
     if (_cfCobCache.key === key) return _cfCobCache;
-    const im = _mpImg(a), W = Math.ceil((im.w || a.largura || 30) * CF_COB_PXM), H = Math.ceil((im.h || a.altura || 20) * CF_COB_PXM);
+    const PXM = Math.min(CF_COB_PXM, G && G.passo ? 1 / G.passo : CF_COB_PXM);
+    const im = _mpImg(a), W = Math.ceil((im.w || a.largura || 30) * PXM), H = Math.ceil((im.h || a.altura || 20) * PXM);
     const tela = () => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; return cv; };
     // 1) o que as câmeras enxergam
-    const cv = tela(), ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#fff';
-    cams.forEach(c => {
-        const pts = _cfCone(a, c); ctx.beginPath();
-        pts.forEach((p, i) => i ? ctx.lineTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM) : ctx.moveTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM));
-        ctx.closePath(); ctx.fill();
-    });
-    const vis = ctx.getImageData(0, 0, W, H).data;
+    const VIS = new Uint8Array(W * H);
+    if (alt) {
+        cams.forEach(c => { const V = _cfVis3(a, c); if (V) _cfVisPixels(c, V, PXM, (px, py) => { if (px >= 0 && py >= 0 && px < W && py < H) VIS[py * W + px] = 1; }); });
+    } else {
+        const cv = tela(), ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#fff';
+        cams.forEach(c => {
+            const pts = _cfCone(a, c); ctx.beginPath();
+            pts.forEach((p, i) => i ? ctx.lineTo(p[0] * PXM, p[1] * PXM) : ctx.moveTo(p[0] * PXM, p[1] * PXM));
+            ctx.closePath(); ctx.fill();
+        });
+        const d = ctx.getImageData(0, 0, W, H).data;
+        for (let k = 0; k < VIS.length; k++) VIS[k] = d[k * 4 + 3] >= 128 ? 1 : 0;
+    }
     // 2) cada sala: área total e área sem câmera (máscara branca onde falta cobertura)
     const mk = tela(), mctx = mk.getContext('2d'), mim = mctx.createImageData(W, H), md = mim.data;
     const sc = tela(), sctx = sc.getContext('2d', { willReadFrequently: true });
-    const a2 = 1 / (CF_COB_PXM * CF_COB_PXM);
+    const a2 = 1 / (PXM * PXM);
     const res = salas.map(sl => {
-        const xs = sl.pts.map(p => p[0] * CF_COB_PXM), ys = sl.pts.map(p => p[1] * CF_COB_PXM);
+        const xs = sl.pts.map(p => p[0] * PXM), ys = sl.pts.map(p => p[1] * PXM);
         const x0 = Math.max(0, Math.floor(Math.min(...xs))), y0 = Math.max(0, Math.floor(Math.min(...ys)));
         const x1 = Math.min(W, Math.ceil(Math.max(...xs))), y1 = Math.min(H, Math.ceil(Math.max(...ys)));
         if (x1 <= x0 || y1 <= y0) return { sl, area: 0, sem: 0 };
         sctx.clearRect(x0, y0, x1 - x0, y1 - y0); sctx.fillStyle = '#fff'; sctx.beginPath();
-        sl.pts.forEach((p, i) => i ? sctx.lineTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM) : sctx.moveTo(p[0] * CF_COB_PXM, p[1] * CF_COB_PXM));
+        sl.pts.forEach((p, i) => i ? sctx.lineTo(p[0] * PXM, p[1] * PXM) : sctx.moveTo(p[0] * PXM, p[1] * PXM));
         sctx.closePath(); sctx.fill();
         const sd = sctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
         let tot = 0, sem = 0;
         for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
             if (sd[((j - y0) * (x1 - x0) + (i - x0)) * 4 + 3] < 128) continue;
             tot++;
-            const k = (j * W + i) * 4;
-            if (vis[k + 3] < 128) { sem++; md[k] = md[k + 1] = md[k + 2] = 255; md[k + 3] = 255; }
+            if (!VIS[j * W + i]) { sem++; const k = (j * W + i) * 4; md[k] = md[k + 1] = md[k + 2] = 255; md[k + 3] = 255; }
         }
         return { sl, area: tot * a2, sem: sem * a2 };
     });
     mctx.putImageData(mim, 0, 0);
     const area = res.reduce((s, r) => s + r.area, 0), sem = res.reduce((s, r) => s + r.sem, 0);
-    _cfCobCache = { key, url: sem > 0 ? mk.toDataURL() : '', w: W / CF_COB_PXM, h: H / CF_COB_PXM, salas: res.filter(r => r.area > 0), area, sem, nCams: cams.length };
+    _cfCobCache = { key, url: sem > 0 ? mk.toDataURL() : '', w: W / PXM, h: H / PXM, salas: res.filter(r => r.area > 0), area, sem, nCams: cams.length };
     return _cfCobCache;
 }
 function _cfCamadaSemCob(a, s) {
     const cb = _cfCobertura(a); if (!cb.url) return '';
-    return `<defs><pattern id="cf-hachura" patternUnits="userSpaceOnUse" width="0.35" height="0.35" patternTransform="rotate(45)">
-        <rect width="0.35" height="0.35" fill="rgba(220,38,38,0.07)"/><line x1="0" y1="0" x2="0" y2="0.35" stroke="#dc2626" stroke-width="0.07" stroke-opacity="0.75"/></pattern>
+    const p = Math.max(0.35, 12 * s), e = p / 5;   // passo da hachura ~12 px na tela
+    return `<defs><pattern id="cf-hachura" patternUnits="userSpaceOnUse" width="${p}" height="${p}" patternTransform="rotate(45)">
+        <rect width="${p}" height="${p}" fill="rgba(220,38,38,0.07)"/><line x1="0" y1="0" x2="0" y2="${p}" stroke="#dc2626" stroke-width="${e}" stroke-opacity="0.75"/></pattern>
       <mask id="cf-semcob-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${cb.w}" height="${cb.h}"><image href="${cb.url}" x="0" y="0" width="${cb.w}" height="${cb.h}" preserveAspectRatio="none"/></mask></defs>
       <rect class="cf-semcob" x="0" y="0" width="${cb.w}" height="${cb.h}" fill="url(#cf-hachura)" mask="url(#cf-semcob-m)"/>`;
 }
@@ -285,7 +453,11 @@ function _cfCamada(a, s) {
         const stt = _cfStatusDe(c.camId), st = CF_STATUS[stt.key];
         const sel = _mpEdit && _mpSel.some(x => x.k === 'camera' && x.id === c.camId);
         const pts = _cfCone(a, c);
-        cones += `<polygon class="cf-cone ${sel ? 'sel' : ''}" style="--cf:${st.cor}" points="${pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(' ')}" stroke-width="${1.2 * s}"/>`;
+        if (_mpAlturas(a)) {
+            const vi = _cfVisImg(a, c, st.cor);
+            if (vi) cones += `<image class="cf-vis" href="${vi.url}" x="${vi.x}" y="${vi.y}" width="${vi.w}" height="${vi.h}" preserveAspectRatio="none"/>`;
+        }
+        cones += `<polygon class="cf-cone ${_mpAlturas(a) ? 'cf-cone3' : ''} ${sel ? 'sel' : ''}" style="--cf:${st.cor}" points="${pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(' ')}" stroke-width="${1.2 * s}"/>`;
         const foco = _cfFoco === c.camId ? '<circle r="22" class="mp-foco"/>' : '';
         const nome = _cfNome(c.camId);
         marcas += `<g class="cf-cam ${sel ? 'sel' : ''}" data-k="camera" data-id="${c.camId}" transform="translate(${c.x} ${c.y}) scale(${sc})" style="--cf:${st.cor}">
@@ -325,7 +497,7 @@ function _cfAlcas(a, s, camId) {
 // ── Editor ───────────────────────────────────────────────────────────────────
 function _cfListaCad() {
     const b = (_cfBusca || '').toLowerCase();
-    return _cfCams.filter(c => (_cfTodas || _cfDoAdm(c)) && (!b || [c.nome, String(c.canal || '')].some(x => (x || '').toLowerCase().includes(b))));
+    return _cfCams.filter(c => (_cfTodas || _cfDoEscopo(c)) && (!b || [c.nome, String(c.canal || '')].some(x => (x || '').toLowerCase().includes(b))));
 }
 function _cfPorDvr(lista) {
     const g = {};
@@ -335,7 +507,7 @@ function _cfPorDvr(lista) {
 }
 function _cfBuscaHtml() {
     return `<input class="infra-inp mp-busca cf-busca" type="text" placeholder="Buscar câmera ou canal…" value="${_infraEsc(_cfBusca)}" oninput="_cfBuscar(this.value)">
-      <label class="mp-chk"><input type="checkbox" ${_cfTodas ? 'checked' : ''} onchange="_cfTodas=this.checked;_mpRenderPainel()"> Mostrar câmeras de fora do ADM</label>`;
+      <label class="mp-chk"><input type="checkbox" ${_cfTodas ? 'checked' : ''} onchange="_cfTodas=this.checked;_mpRenderPainel()"> ${_mpPredio((_mpEdit && _mpDraft) ? _mpDraft : _mpAndar()) === 'producao' ? 'Mostrar também as câmeras do ADM' : 'Mostrar câmeras de fora do ADM'}</label>`;
 }
 function _cfBuscar(v) {
     _cfBusca = v || '';
@@ -386,10 +558,12 @@ function _cfPainelSel(a, camId) {
       <div class="vt-seg">${CF_LENTES.map(l => `<button type="button" class="${(c.lente || 'outra') === l.key ? 'on' : ''}" onclick="_mpSetProp('lente','${l.key}')">${l.label}</button>`).join('')}</div>
       <div class="infra-grid2">
         <div><label class="infra-lbl">Abertura (°)</label><input class="infra-inp infra-mono" type="number" min="5" max="180" step="1" value="${c.ab}" onchange="_mpSetProp('ab', this.value)"></div>
-        <div><label class="infra-lbl">Alcance (m)</label><input class="infra-inp infra-mono" type="number" min="1" max="50" step="0.5" value="${c.alc}" onchange="_mpSetProp('alc', this.value)"></div>
+        <div><label class="infra-lbl">Alcance (m)</label><input class="infra-inp infra-mono" type="number" min="1" max="120" step="0.5" value="${c.alc}" onchange="_mpSetProp('alc', this.value)"></div>
       </div>
       <label class="infra-lbl">Direção (°)</label>
       <input class="infra-inp infra-mono" type="number" step="1" value="${c.dir || 0}" onchange="_mpSetProp('dir', this.value)">
+      ${_mpAlturas(a) ? `<label class="infra-lbl">Altura de instalação (m)</label>
+      <input class="infra-inp infra-mono" type="number" step="0.1" min="0.5" max="40" value="${c.h != null ? c.h : ''}" placeholder="padrão ${String(a.altCam || CF_ALT_CAM).replace('.', ',')}" onchange="_mpSetProp('h', this.value)">` : ''}
       <label class="infra-lbl">Fim da visão</label>
       ${Array.isArray(c.lim)
         ? `<div class="mp-acts"><button type="button" class="btn-secondary" onclick="_cfLimLimpar()">Voltar ao automático</button></div>
@@ -404,8 +578,9 @@ function _cfSetProp(c, campo, v) {
         const L = CF_LENTES.find(l => l.key === v); if (!L) return;
         c.lente = L.key; if (L.ab) { c.ab = L.ab; c.alc = L.alc; }
     } else if (campo === 'ab') { const n = parseFloat(v); if (n >= 5 && n <= 180) { c.ab = Math.round(n); c.lente = 'outra'; } }
-    else if (campo === 'alc') { const n = parseFloat(v); if (n >= 1 && n <= 50) { c.alc = _mpR(n, 1); c.lente = 'outra'; } }
+    else if (campo === 'alc') { const n = parseFloat(v); if (n >= 1 && n <= 120) { c.alc = _mpR(n, 1); c.lente = 'outra'; } }
     else if (campo === 'dir' || campo === 'rot') { c.dir = (((parseFloat(v) || 0) % 360) + 360) % 360; }
+    else if (campo === 'h') { const n = _mpNumOpc(v, 0.5, 40); if (n === null) delete c.h; else if (n !== undefined) c.h = n; }
 }
 
 // ── Modo CFTV: painel, foco e balão ──────────────────────────────────────────
@@ -456,6 +631,7 @@ function _cfPop(camId, ev) {
       ${stt.obs ? `<div class="mp-kv"><span>Obs.</span><b>${_infraEsc(stt.obs)}</b></div>` : ''}
       ${stt.dvrObs ? `<div class="mp-kv"><span>Obs. do DVR</span><b>${_infraEsc(stt.dvrObs)}</b></div>` : ''}
       <div class="mp-kv"><span>Visão</span><b>${lente && lente.ab ? lente.label + ' · ' : ''}${c.ab}° · ${c.alc} m</b></div>
+      ${_mpAlturas(a) ? `<div class="mp-kv"><span>Altura</span><b>${String(_cfAltCam(a, c)).replace('.', ',')} m${c.h == null ? ' (padrão)' : ''}</b></div>` : ''}
       <div class="mp-kv"><span>Relatório</span><b>${_cfRel ? _cfDataRel() : 'nenhum'}</b></div>
       ${dias > 0 ? `<div class="cf-aviso">Relatório ${_cfIdadeTxt(dias)}: o status pode ter mudado.</div>` : ''}`;
     pop.style.display = 'block';
