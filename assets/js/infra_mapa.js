@@ -46,7 +46,44 @@ const INFRA_MOVEIS_LIB = [
     { key: 'lib:estante-piso', label: 'Estante com piso', w: 4.35, h: 0.85, alt: 4.3, d: 'M-2.175 -0.425L2.175 -0.425L2.175 0.425L-2.175 0.425Z M-2.175 0.125L-1.875 0.425 M-2.175 -0.175L-1.575 0.425 M-2.125 -0.425L-1.275 0.425 M-1.825 -0.425L-0.975 0.425 M-1.525 -0.425L-0.675 0.425 M-1.225 -0.425L-0.375 0.425 M-0.925 -0.425L-0.075 0.425 M-0.625 -0.425L0.225 0.425 M-0.325 -0.425L0.525 0.425 M-0.025 -0.425L0.825 0.425 M0.275 -0.425L1.125 0.425 M0.575 -0.425L1.425 0.425 M0.875 -0.425L1.725 0.425 M1.175 -0.425L2.025 0.425 M1.475 -0.425L2.175 0.275 M1.775 -0.425L2.175 -0.025 M2.075 -0.425L2.175 -0.325' },
     { key: 'lib:bancada', label: 'Bancada', w: 2, h: 0.6, d: 'M-1 -0.3L1 -0.3L1 0.3L-1 0.3Z M-1 -0.22L1 -0.22' },
     { key: 'lib:redonda-p', label: 'Mesa redonda pequena', w: 0.8, h: 0.8, d: 'M0 -0.4C0.2209 -0.4 0.4 -0.2209 0.4 0C0.4 0.2209 0.2209 0.4 0 0.4C-0.2209 0.4 -0.4 0.2209 -0.4 0C-0.4 -0.2209 -0.2209 -0.4 0 -0.4Z' },
+    // Produção (alturas em metros; base = onde começa a parte que tapa a visão)
+    // Pórtico: pernas do chão até o topo nas duas pontas + viga de "base" até o topo; encaixa nos trilhos
+    { key: 'lib:portico', label: 'Pórtico rolante', grupo: 'producao', w: 20, h: 1.2, alt: 10, base: 8.5, pernas: 0.8, trilho: true, d: 'M-10 -0.6L10 -0.6L10 0.6L-10 0.6Z M-10 -0.6L-9.2 -0.6L-9.2 0.6L-10 0.6Z M9.2 -0.6L10 -0.6L10 0.6L9.2 0.6Z M-9.2 -0.6L9.2 0.6 M-9.2 0.6L9.2 -0.6 M-1 -0.6L-1 0.6L1 0.6L1 -0.6' },
+    { key: 'lib:ponte', label: 'Ponte rolante', grupo: 'producao', w: 20, h: 1, alt: 9, base: 8, trilho: true, d: 'M-10 -0.5L10 -0.5L10 0.5L-10 0.5Z M-10 0L10 0 M-0.8 -0.5L-0.8 0.5L0.8 0.5L0.8 -0.5' },
+    { key: 'lib:esteira', label: 'Esteira / correia', grupo: 'producao', w: 15, h: 1.2, alt: 4, base: 2.5, d: 'M-7.5 -0.6L7.5 -0.6L7.5 0.6L-7.5 0.6Z M-6 -0.6L-6 0.6 M-4.5 -0.6L-4.5 0.6 M-3 -0.6L-3 0.6 M-1.5 -0.6L-1.5 0.6 M0 -0.6L0 0.6 M1.5 -0.6L1.5 0.6 M3 -0.6L3 0.6 M4.5 -0.6L4.5 0.6 M6 -0.6L6 0.6' },
+    { key: 'lib:silo', label: 'Silo', grupo: 'producao', w: 4, h: 4, alt: 15, d: 'M0 -2C1.1046 -2 2 -1.1046 2 0C2 1.1046 1.1046 2 0 2C-1.1046 2 -2 1.1046 -2 0C-2 -1.1046 -1.1046 -2 0 -2Z M-1.414 -1.414L1.414 1.414 M-1.414 1.414L1.414 -1.414' },
+    { key: 'lib:reservatorio', label: 'Reservatório', grupo: 'producao', w: 5, h: 5, alt: 6, d: 'M0 -2.5C1.3807 -2.5 2.5 -1.3807 2.5 0C2.5 1.3807 1.3807 2.5 0 2.5C-1.3807 2.5 -2.5 1.3807 -2.5 0C-2.5 -1.3807 -1.3807 -2.5 0 -2.5Z M0 -1.5C0.8284 -1.5 1.5 -0.8284 1.5 0C1.5 0.8284 0.8284 1.5 0 1.5C-0.8284 1.5 -1.5 0.8284 -1.5 0C-1.5 -0.8284 -0.8284 -1.5 0 -1.5Z' },
+    { key: 'lib:maquina', label: 'Máquina', grupo: 'producao', w: 3, h: 2, alt: 3, d: 'M-1.5 -1L1.5 -1L1.5 1L-1.5 1Z M-1.5 -1L1.5 1 M-1.5 1L1.5 -1' },
 ];
+// Trilhos dos pórticos (vêm do JSON da planta): [{x1,y1,x2,y2}] em metros
+function _mpTrilhos(a) { const j = a && a.planta ? _mpPlantaCache[a.planta] : null; return (j && j.trilhos) || []; }
+// Pórtico/ponte: fica perpendicular aos trilhos, com o vão entre o trilho de cada lado, e só desliza ao longo deles
+function _mpEncaixarTrilho(a, m) {
+    const md = _mpModelo(a, m.m); if (!md || !md.trilho || m.livre) return false;
+    const ts = _mpTrilhos(a); if (!ts.length) return false;
+    let cima = null, baixo = null;
+    ts.forEach(t => {
+        let x1 = t.x1, y1 = t.y1, x2 = t.x2, y2 = t.y2; if (x2 < x1) { [x1, x2] = [x2, x1]; [y1, y2] = [y2, y1]; }
+        const L = Math.hypot(x2 - x1, y2 - y1); if (L < 1) return;
+        const ux = (x2 - x1) / L, uy = (y2 - y1) / L, u = (m.x - x1) * ux + (m.y - y1) * uy;
+        if (u < 0 || u > L) return;
+        const d = (m.y - y1) * ux - (m.x - x1) * uy;   // distância com sinal (normal "para baixo")
+        const r = { t: { x1, y1, ux, uy }, d };
+        if (d >= 0 && (!cima || d < cima.d)) cima = r;
+        if (d < 0 && (!baixo || d > baixo.d)) baixo = r;
+    });
+    if (!cima || !baixo) return false;
+    const vao = cima.d - baixo.d; if (vao < 3 || vao > 80) return false;
+    const { ux, uy } = cima.t;
+    // centro no meio do vão, mantendo a posição ao longo do trilho
+    const meio = (cima.d + baixo.d) / 2;
+    m.x = _mpR(m.x + uy * meio, 3); m.y = _mpR(m.y - ux * meio, 3);
+    m.rot = _mpR(((Math.atan2(uy, ux) * 180 / Math.PI + 90) % 360 + 360) % 360, 2);
+    m.sx = _mpR(vao / (md.w || 1), 4) * (m.sx < 0 ? -1 : 1);
+    return true;
+}
+function _mpRackNorm(v) { v = String(v || '').trim().toUpperCase(); return /^\d$/.test(v) ? '0' + v : v; }
+function _mpBaseModelo(a, key) { const md = _mpModelo(a, key); return (md && md.base) || 0; }
 const MP_TOOLS = [
     { key: 'sel', label: 'Selecionar', ico: '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>' },
     { key: 'parede', label: 'Parede', ico: '<path d="M3 21 21 3"/><circle cx="3" cy="21" r="1.5"/><circle cx="21" cy="3" r="1.5"/>' },
@@ -613,10 +650,14 @@ function _mpPainelSel() {
     }
     if (_mpTool === 'camera') return _cfPainelFerramenta();
     if (_mpTool === 'movel') {
-        return `<div class="mp-sec">Biblioteca de móveis</div><div class="mp-lib">` + INFRA_MOVEIS_LIB.map(m =>
-            `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
-              <svg viewBox="${-Math.max(m.w, m.h) / 2 - 0.1} ${-Math.max(m.w, m.h) / 2 - 0.1} ${Math.max(m.w, m.h) + 0.2} ${Math.max(m.w, m.h) + 0.2}" width="46" height="46"><path d="${m.d}" fill="none" stroke="currentColor" stroke-width="${Math.max(m.w, m.h) * 0.035}"/></svg><span>${m.label}</span></button>`).join('') +
-            `</div><div class="mp-dica">Os móveis importados da planta podem ser duplicados com Ctrl+D.</div>`;
+        const it = m => `<button type="button" class="mp-lib-it ${_mpLib === m.key ? 'on' : ''}" onclick="_mpLib='${m.key}';_mpRenderPainel()">
+              <svg viewBox="${-Math.max(m.w, m.h) / 2 - 0.1} ${-Math.max(m.w, m.h) / 2 - 0.1} ${Math.max(m.w, m.h) + 0.2} ${Math.max(m.w, m.h) + 0.2}" width="46" height="46"><path d="${m.d}" fill="none" stroke="currentColor" stroke-width="${Math.max(m.w, m.h) * 0.035}"/></svg><span>${m.label}</span></button>`;
+        const prod = INFRA_MOVEIS_LIB.filter(m => m.grupo === 'producao'), esc = INFRA_MOVEIS_LIB.filter(m => !m.grupo);
+        const secProd = `<div class="mp-sec">Produção</div><div class="mp-lib">${prod.map(it).join('')}</div>
+            <div class="mp-dica">Pórtico e ponte rolante encaixam sozinhos entre os trilhos ao serem colocados ou arrastados.</div>`;
+        const secEsc = `<div class="mp-sec">${_mpPredio(a) === 'producao' ? 'Escritório' : 'Biblioteca de móveis'}</div><div class="mp-lib">${esc.map(it).join('')}</div>`;
+        return (_mpPredio(a) === 'producao' ? secProd + secEsc : secEsc + secProd) +
+            `<div class="mp-dica">Os móveis importados da planta podem ser duplicados com Ctrl+D.</div>`;
     }
     if (_mpTool === 'alinhar') {
         const outros = _mpAndares.filter(x => x.id !== a.id);
@@ -695,8 +736,13 @@ function _mpPainelSel() {
             <div><label class="infra-lbl">Rota\u00e7\u00e3o (\u00b0)</label><input class="infra-inp infra-mono" type="number" step="15" value="${m.rot || 0}" onchange="_mpSetProp('rot', this.value)"></div>
             <div><label class="infra-lbl">Altura (m) <span class="infra-lbl-opt">opcional</span></label><input class="infra-inp infra-mono" type="number" step="0.05" min="0.1" max="20" value="${m.alt != null ? m.alt : ''}" placeholder="${(() => { const d = grupo ? null : _mpAltModelo(a, m.m); return d ? 'padrão ' + d : '—'; })()}" onchange="_mpSetProp('alt', this.value)"></div>
           </div>
+          ${m.m === 'lib:rack' ? `<label class="infra-lbl">Número do rack</label>
+            <input class="infra-inp infra-mono" list="mp-racks-dl" value="${_infraEsc(m.rack || '')}" placeholder="ex.: 05" onchange="_mpSetProp('rack', this.value)">
+            <datalist id="mp-racks-dl">${(typeof _cfRacksCad === 'function' ? _cfRacksCad() : []).map(r => `<option value="${_infraEsc(r)}">`).join('')}</datalist>
+            <div class="mp-dica">No modo CFTV, o rack mostra as câmeras ligadas a ele.</div>` : ''}
+          ${lib && lib.trilho ? `<label class="mp-chk"><input type="checkbox" ${m.livre ? '' : 'checked'} onchange="_mpSetProp('livre', !this.checked)"> Encaixar nos trilhos</label>` : ''}
           ${_mpAlturas(a)
-            ? _mpCampoAlt('Começa a (m) do chão', m.base, '0 (no chão)', 'base') + '<div class="mp-dica">Tapa a visão das câmeras só na faixa de altura que ocupa (base até a altura).</div>'
+            ? _mpCampoAlt(lib && lib.pernas ? 'Viga começa a (m) do chão' : 'Começa a (m) do chão', m.base, lib && lib.base ? 'padrão ' + String(lib.base).replace('.', ',') : '0 (no chão)', 'base') + `<div class="mp-dica">${lib && lib.pernas ? 'As pernas tapam a visão do chão até a altura; a viga, só na faixa dela.' : 'Tapa a visão das câmeras só na faixa de altura que ocupa (base até a altura).'}</div>`
             : (_mpMovelAlto(a, m) ? '<div class="mp-dica">Com 1,50 m ou mais: tapa a visão das câmeras.</div>' : '')}
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpSetProp('espelhar')">Espelhar</button><button type="button" class="btn-secondary" onclick="_mpSetProp('original')">Tamanho original</button></div>
           <div class="mp-acts"><button type="button" class="btn-secondary" onclick="_mpDuplicar()">Duplicar</button><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir</button></div>
@@ -795,7 +841,8 @@ function _mpRender() {
         h += (a.moveis || []).map(m => {
             const md = _mpModelo(a, m.m); if (!md) return '';
             const alto = (_mpEdit || _mpModo === 'cftv') && _mpMovelAlto(a, m);
-            return `<path class="mp-movel ${sel('movel', m.id) ? 'sel' : ''} ${alto ? 'alto' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>`;
+            const rot = m.rack ? `<text class="mp-rack-rot ${typeof _cfRackSel !== 'undefined' && _cfRackSel === m.rack && _mpModo === 'cftv' && !_mpEdit ? 'on' : ''}" x="${m.x}" y="${m.y - _mpTamMovel(a, m).h / 2 - 4 * s}" font-size="${11 * s}" text-anchor="middle">Rack ${_infraEsc(m.rack)}</text>` : '';
+            return `<path class="mp-movel ${m.m === 'lib:rack' ? 'rack' : ''} ${sel('movel', m.id) ? 'sel' : ''} ${alto ? 'alto' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>` + rot;
         }).join('');
     }
     if (_mpCam.paredes) {
@@ -983,7 +1030,9 @@ function _mpDown(ev) {
         const q = { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
         _mpPushUndo();
         const id = _mpId('m');
-        _mpDraft.moveis.push({ id, m: _mpLib, x: q.x, y: q.y, rot: 0 });
+        const nm = { id, m: _mpLib, x: q.x, y: q.y, rot: 0 };
+        _mpEncaixarTrilho(_mpDraft, nm);
+        _mpDraft.moveis.push(nm);
         _mpMarcarSujo(); _mpRender(); return;
     }
     if (_mpTool === 'equip') { if (_mpEqPlace) _mpColocarEquip(_mpEqPlace, p); return; }
@@ -1184,7 +1233,7 @@ function _mpAplicarMove(orig, dx, dy) {
     orig.forEach(it => {
         if (it.w) { it.w.x1 = _mpR(it.o.x1 + dx); it.w.y1 = _mpR(it.o.y1 + dy); it.w.x2 = _mpR(it.o.x2 + dx); it.w.y2 = _mpR(it.o.y2 + dy); }
         else if (it.sl) it.sl.pts = it.o.map(q => [_mpR(q[0] + dx), _mpR(q[1] + dy)]);
-        else if (it.m) { it.m.x = _mpR(it.o.x + dx); it.m.y = _mpR(it.o.y + dy); }
+        else if (it.m) { it.m.x = _mpR(it.o.x + dx); it.m.y = _mpR(it.o.y + dy); _mpEncaixarTrilho(_mpDraft, it.m); }
         else if (it.c) { it.c.x = _mpR(it.o.x + dx, 2); it.c.y = _mpR(it.o.y + dy, 2); }
         else _mpEqPend[it.s.id] = Object.assign({}, it.o, { x: _mpR(it.o.x + dx), y: _mpR(it.o.y + dy) });
     });
@@ -1259,9 +1308,15 @@ function _mpSetProp(campo, v) {
             const m = a.moveis.find(x => x.id === s.id); if (!m) return;
             const n = parseFloat(String(v).replace(',', '.'));
             if (v === '' || v == null) delete m.alt; else if (n > 0 && n <= 20) m.alt = _mpR(n, 2);
+        } else if (s.k === 'movel' && campo === 'rack') {
+            const m = a.moveis.find(x => x.id === s.id); if (!m) return;
+            const r = _mpRackNorm(v); if (r) m.rack = r; else delete m.rack;
+        } else if (s.k === 'movel' && campo === 'livre') {
+            const m = a.moveis.find(x => x.id === s.id); if (!m) return;
+            if (v) m.livre = true; else { delete m.livre; _mpEncaixarTrilho(a, m); }
         } else if (s.k === 'movel' && campo === 'base') {
             const m = a.moveis.find(x => x.id === s.id); if (!m) return;
-            const n = _mpNumOpc(v, 0, 40); if (n === null || n === 0) delete m.base; else if (n !== undefined) m.base = n;
+            const n = _mpNumOpc(v, 0, 40); if (n === null) delete m.base; else if (n !== undefined) m.base = n;
         } else if (s.k === 'movel' && campo === 'rot') {
             const m = a.moveis.find(x => x.id === s.id); if (m) m.rot = ((parseFloat(v) || 0) % 360 + 360) % 360;
         } else if (s.k === 'movel' && ['largura', 'profundidade', 'espelhar', 'original'].includes(campo)) {

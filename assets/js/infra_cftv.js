@@ -31,6 +31,7 @@ let _cfPlace = null;      // câmera escolhida para posicionar (editor)
 let _cfBusca = '';
 let _cfTodas = false;     // lista também câmeras de fora do administrativo (rack ≠ ADM)
 let _cfFoco = null;
+let _cfRackSel = null;    // rack escolhido no painel: liga o rack às câmeras dele
 let _cfSemCob = true;     // tracejar as áreas das salas sem cobertura (modo CFTV)
 const CF_COBRE = ['ATIVO', 'INTERMITENTE'];   // status que contam como "monitorando"
 const CF_COB_PXM = 10;    // resolução do cálculo de cobertura (10 cm)
@@ -64,6 +65,45 @@ function _cfDoAdm(c) { return String(c.rack || '').trim().toUpperCase() === 'ADM
 function _cfDoEscopo(c) {
     const A = (_mpEdit && _mpDraft) ? _mpDraft : (typeof _mpAndar === 'function' ? _mpAndar() : null);
     return _mpPredio(A) === 'producao' ? !_cfDoAdm(c) : _cfDoAdm(c);
+}
+function _cfRackDe(c) { return typeof _mpRackNorm === 'function' ? _mpRackNorm(c.rack) : String(c.rack || '').trim().toUpperCase(); }
+function _cfRacksCad() { return [...new Set(_cfCams.map(_cfRackDe).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'pt', { numeric: true })); }
+function _cfRackPos() {
+    const out = {};
+    _mpAndares.forEach(an => (an.moveis || []).forEach(m => { if (m.m === 'lib:rack' && m.rack && !out[m.rack]) out[m.rack] = { andar: an, m }; }));
+    return out;
+}
+function _cfPainelRacks() {
+    const racks = [...new Set(_cfListaCad().map(_cfRackDe).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'pt', { numeric: true }));
+    if (!racks.length) return '';
+    const posR = _cfRackPos(), pos = _cfPosicoes();
+    let h = `<div class="mp-sec">Racks</div>`;
+    h += racks.map(r => {
+        const cams = _cfCams.filter(c => _cfRackDe(c) === r), noMapa = cams.filter(c => pos[c.id]).length;
+        const pr = posR[r], bolas = Object.keys(CF_STATUS).map(k => { const n = cams.filter(c => _cfStatusDe(c.id).key === k).length; return n ? `<span style="--cf:${CF_STATUS[k].cor}"><i></i>${n}</span>` : ''; }).join('');
+        return `<div class="mp-eq-row cf-rack ${pr ? '' : 'dis'} ${_cfRackSel === r ? 'on' : ''}" ${pr ? `onclick="_cfIrRack('${_infraEsc(r)}')"` : ''}>
+          <span class="mp-eq-ico">${_infraIco('server', 14)}</span>
+          <span class="mp-eq-nome">Rack ${_infraEsc(r)}<small>${cams.length} câmera${cams.length === 1 ? '' : 's'} · ${noMapa} no mapa · ${pr ? _infraEsc(pr.andar.nome) : 'rack sem posição'}</small></span>
+          <span class="cf-cont cf-rack-st">${bolas}</span></div>`;
+    }).join('');
+    if (_infraCanManage) h += `<div class="mp-dica">Para posicionar um rack: Editar mapa → Móvel → Rack e informe o número.</div>`;
+    return h;
+}
+function _cfIrRack(r) {
+    if (_cfRackSel === r) { _cfRackSel = null; _mpRenderPainel(); _mpRender(); return; }
+    const p = _cfRackPos()[r]; if (!p) return;
+    if (p.andar.id !== _mpAndarId) {
+        if (_mpEdit) return;
+        _mpViewPorAndar[_mpAndarId] = _mpView; _mpAndarId = p.andar.id; _mpSel = []; _mpTmp = null;
+        _mpAtualizarTudo();
+    }
+    // enquadra o rack e as câmeras dele neste andar
+    const pos = _cfPosicoes(), xs = [p.m.x], ys = [p.m.y];
+    _cfCams.filter(c => _cfRackDe(c) === r && pos[c.id] && pos[c.id].andar.id === p.andar.id).forEach(c => { xs.push(pos[c.id].c.x); ys.push(pos[c.id].c.y); });
+    const x0 = Math.min(...xs) - 6, x1 = Math.max(...xs) + 6, y0 = Math.min(...ys) - 6, y1 = Math.max(...ys) + 6;
+    const asp = _mpView ? _mpView.h / _mpView.w : 0.6, w = Math.max(16, x1 - x0, (y1 - y0) / asp), hh = w * asp;
+    _mpView = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - hh / 2, w, h: hh };
+    _cfRackSel = r; _mpRenderPainel(); _mpRender();
 }
 function _cfAltCam(a, c) { return c.h != null ? c.h : (a.altCam || CF_ALT_CAM); }
 function _cfNome(camId) { const c = _cfCad(camId); return c ? c.nome : 'Câmera removida da Rotinas'; }
@@ -159,11 +199,16 @@ function _cfObstaculos3(a) {
     const out = [];
     (a.moveis || []).forEach(m => {
         const md = _mpModelo(a, m.m); if (!md) return;
-        const r = (m.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), sx = m.sx || 1, sy = m.sy || 1, base = m.base || 0;
+        const r = (m.rot || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), sx = m.sx || 1, sy = m.sy || 1;
+        const base = m.base != null ? m.base : (md.base || 0);
         if (m.alt != null || !Array.isArray(md.partes)) {
             const top = m.alt != null ? m.alt : _mpAltModelo(a, m.m);
-            if (!(top > base)) return;
             const tm = _mpTamMovel(a, m);
+            if (md.pernas && top > 0) {   // pórtico: pernas do chão ao topo nas duas pontas
+                const pl = Math.min(md.pernas, tm.w / 2), off = tm.w / 2 - pl / 2;
+                [-off, off].forEach(lx => out.push({ x: m.x + lx * c, y: m.y + lx * s, w: pl, h: tm.h, rot: m.rot || 0, base: 0, top }));
+            }
+            if (!(top > base)) return;
             out.push({ x: m.x, y: m.y, w: tm.w, h: tm.h, rot: m.rot || 0, base, top });
             return;
         }
@@ -448,6 +493,8 @@ function _cfCamada(a, s) {
     const semCob = (!_mpEdit && _mpModo === 'cftv' && _cfSemCob) ? _cfCamadaSemCob(a, s) : '';
     const cams = a.cameras || []; if (!cams.length) return semCob;
     let cones = semCob, marcas = '';
+    const rk = (!_mpEdit && _mpModo === 'cftv' && _cfRackSel) ? (a.moveis || []).find(m => m.m === 'lib:rack' && m.rack === _cfRackSel) : null;
+    const doRack = new Set(rk ? _cfCams.filter(c => _cfRackDe(c) === _cfRackSel).map(c => c.id) : []);
     const rpx = Math.max(7, Math.min(16, 0.22 / s)), sc = s * rpx / 12;
     cams.forEach(c => {
         const stt = _cfStatusDe(c.camId), st = CF_STATUS[stt.key];
@@ -458,7 +505,8 @@ function _cfCamada(a, s) {
             if (vi) cones += `<image class="cf-vis" href="${vi.url}" x="${vi.x}" y="${vi.y}" width="${vi.w}" height="${vi.h}" preserveAspectRatio="none"/>`;
         }
         cones += `<polygon class="cf-cone ${_mpAlturas(a) ? 'cf-cone3' : ''} ${sel ? 'sel' : ''}" style="--cf:${st.cor}" points="${pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(' ')}" stroke-width="${1.2 * s}"/>`;
-        const foco = _cfFoco === c.camId ? '<circle r="22" class="mp-foco"/>' : '';
+        if (rk && doRack.has(c.camId)) cones += `<line class="cf-rack-lig" x1="${rk.x}" y1="${rk.y}" x2="${c.x}" y2="${c.y}" stroke-width="${2 * s}" stroke-dasharray="${6 * s} ${4 * s}"/>`;
+        const foco = (_cfFoco === c.camId || (rk && doRack.has(c.camId))) ? '<circle r="22" class="mp-foco"/>' : '';
         const nome = _cfNome(c.camId);
         marcas += `<g class="cf-cam ${sel ? 'sel' : ''}" data-k="camera" data-id="${c.camId}" transform="translate(${c.x} ${c.y}) scale(${sc})" style="--cf:${st.cor}">
           ${foco}<line class="cf-cam-dir" x1="0" y1="0" x2="${Math.sin((c.dir || 0) * Math.PI / 180) * 19}" y2="${-Math.cos((c.dir || 0) * Math.PI / 180) * 19}"/>
@@ -597,6 +645,7 @@ function _cfPainel() {
     h += `<div class="cf-cont">${Object.keys(CF_STATUS).filter(k => cont[k]).map(k => `<span style="--cf:${CF_STATUS[k].cor}"><i></i>${cont[k]} ${CF_STATUS[k].label.toLowerCase()}</span>`).join('')}</div>
       <div class="mp-kv"><span>No mapa</span><b>${noMapa.length} de ${lista.length}</b></div>`;
     const A = _mpAndarSalvo(); if (A) h += _cfPainelCobertura(A);
+    h += _cfPainelRacks();
     h += `<div class="mp-sec">Câmeras</div>` + _cfBuscaHtml();
     h += _cfPorDvr(lista).map(gr => `<div class="mp-sec">${_infraEsc(gr.dvr.nome)}</div>` + gr.cams.map(c => {
         const p = pos[c.id], stt = _cfStatusDe(c.id), st = CF_STATUS[stt.key];

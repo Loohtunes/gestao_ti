@@ -1241,6 +1241,39 @@ html.dark-mode .mp-movel {
     pointer-events: none;
 }
 
+.mp-rack-rot {
+    fill: var(--text);
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 0.3em;
+    pointer-events: none;
+}
+
+.mp-rack-rot.on {
+    fill: #2563eb;
+}
+
+.mp-movel.rack {
+    stroke: #2563eb;
+}
+
+.cf-rack-lig {
+    stroke: #2563eb;
+    stroke-opacity: 0.8;
+    pointer-events: none;
+}
+
+.cf-rack.on {
+    background: var(--surface2);
+    box-shadow: inset 3px 0 0 #2563eb;
+}
+
+.cf-rack-st {
+    margin-left: auto;
+    gap: 0.35rem;
+}
+
 .cf-cone.cf-cone3 {
     fill: none;
 }

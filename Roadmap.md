@@ -103,8 +103,9 @@
 - [x] Fase 2: cálculo com altura (câmera, paredes, móveis com base e topo, nível do piso, sombras)
 - [x] Planta atualizada pelo DWG novo e piso superior da Central de Concreto
 - [ ] Validação no ambiente de teste
-- [ ] Pórticos e pontes rolantes como móveis, posicionados nos trilhos
-- [ ] Depois: móveis de maquinário (esteiras, silos, reservatórios)
+- [x] Móveis da produção: pórtico rolante e ponte rolante (encaixam entre os trilhos do DWG e deslizam ao longo deles), esteira, silo, reservatório e máquina
+- [x] Racks no mapa: móvel Rack com número; no modo CFTV, lista de racks com as câmeras de cada um e ligação rack → câmeras
+- [ ] Validação dos móveis e racks no ambiente de teste
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos
