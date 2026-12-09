@@ -93,16 +93,17 @@
 - [ ] Validação da fase 2 no ambiente de teste
 
 ### Infraestrutura — Mapa da produção (câmeras)
-> Área fabril no mapa, com cálculo de visão que considera alturas
-- Planta do DWG do engenheiro (cm): módulos coloridos, limite do terreno e taludes; 8 px/m (~608 × 389 m)
-- Módulos 01–09 entram como salas, com o nível do piso do projeto (a confirmar)
-- Câmeras dos DVRs 2 a 5 listadas nessa área; altura padrão de 7 m, ajustável por câmera
+> Área fabril no mapa para posicionar câmeras e mapear racks, com cálculo de visão que considera alturas
+- Planta do DWG atualizado (ADEQUAÇÕES 2026 - MOD - LAVADOR - 01, em cm): sem hachuras; pilares (333) e postes (84) destacados; formas das peças, trilhos dos pórticos, limite do terreno e taludes; 8 px/m (~608 × 389 m)
+- Módulos mapeados à mão (salas com nível do piso)
+- Central de Concreto: térreo (com o laboratório) na área Produção; piso superior (10 m) em área própria, recorte a 20 px/m, paredes à mão
+- Câmeras dos DVRs 2 a 5 listadas na produção; altura padrão de 7 m, ajustável por câmera
 - Ponto visto = pessoa a 1,50 m do piso; parede sem altura = 3 m; porta = 2,10 m
 - [x] Fase 1: área Produção, resolução do cálculo proporcional ao tamanho, Wi-Fi separado por prédio
 - [x] Fase 2: cálculo com altura (câmera, paredes, móveis com base e topo, nível do piso, sombras)
-- [ ] Validação das fases 1 e 2 no ambiente de teste
-- [ ] Fase 3: peças e pistas importadas do DWG; pórticos e pontes rolantes como móveis
-- [ ] Fase 4: ruas internas automáticas (mínimo de 3 m)
+- [x] Planta atualizada pelo DWG novo e piso superior da Central de Concreto
+- [ ] Validação no ambiente de teste
+- [ ] Pórticos e pontes rolantes como móveis, posicionados nos trilhos
 - [ ] Depois: móveis de maquinário (esteiras, silos, reservatórios)
 
 ### Dívida técnica

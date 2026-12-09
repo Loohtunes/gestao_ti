@@ -1,0 +1,18 @@
+{
+ "versao": 1,
+ "pxPorMetro": 20,
+ "escalaFonte": "Recorte da planta da produção (Central de Concreto)",
+ "origemNaProducao": {
+  "x": 262,
+  "y": 172
+ },
+ "nivelPiso": 10,
+ "largura": 60,
+ "altura": 33,
+ "predio": "producao",
+ "alturas": true,
+ "paredes": [],
+ "moveis": [],
+ "modelos": {},
+ "salas": []
+}

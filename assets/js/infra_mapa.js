@@ -9,6 +9,7 @@ const INFRA_PLANTAS = [
     { key: '1-pavimento', nome: '1º Pavimento' },
     { key: '2-pavimento', nome: '2º Pavimento' },
     { key: 'producao', nome: 'Produção', extra: true },   // área fabril (fica fora do "Criar 1º e 2º pavimento")
+    { key: 'producao-central', nome: 'Central de Concreto – piso superior', extra: true },   // recorte da produção, piso a 10 m
 ];
 const INFRA_MATERIAIS = [
     { key: 'alvenaria', label: 'Alvenaria', esp: 0.15 },
