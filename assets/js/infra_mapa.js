@@ -9,7 +9,6 @@ const INFRA_PLANTAS = [
     { key: '1-pavimento', nome: '1º Pavimento' },
     { key: '2-pavimento', nome: '2º Pavimento' },
     { key: 'producao', nome: 'Produção', extra: true },   // área fabril (fica fora do "Criar 1º e 2º pavimento")
-    { key: 'producao-central', nome: 'Central de Concreto – piso superior', extra: true },   // recorte da produção, piso a 10 m
 ];
 const INFRA_MATERIAIS = [
     { key: 'alvenaria', label: 'Alvenaria', esp: 0.15 },
@@ -114,7 +113,8 @@ let _mpDirty = false;
 let _mpTool = 'sel';
 let _mpSel = [];                 // [{k:'parede'|'sala'|'movel'|'equip', id}]
 let _mpTab = 'sel';              // aba do painel lateral
-let _mpLib = 'lib:mesa';         // móvel escolhido na biblioteca
+let _mpLib = 'lib:mesa';
+let _mpPiso = 't';                 // piso em edição/visão nas áreas com laje: 't' (térreo) ou 'sup' (superior)         // móvel escolhido na biblioteca
 let _mpEqPlace = null;           // equipamento escolhido para posicionar
 let _mpRefId = '';               // andar de referência (fantasma)
 let _mpDrag = null;
@@ -161,6 +161,22 @@ function _mpAltModelo(a, key) {
 }
 function _mpMovelBloqueiaVisao(a, key) { return (_mpAltModelo(a, key) || 0) >= MP_ALT_BLOQUEIO; }
 function _mpMovelAlto(a, m) { return m.alt != null ? m.alt >= MP_ALT_BLOQUEIO : _mpMovelBloqueiaVisao(a, m.m); }
+// Piso superior dentro da mesma área: uma sala do térreo com "laje" (altura em m) vira o piso de cima.
+// Paredes, móveis, salas e câmeras desenhados com o "Superior" escolhido ficam com piso: 'sup'.
+function _mpPisoDe(x) { return (x && x.piso) || 't'; }
+function _mpLajes(a) { return (a && a.alturas) ? (a.salas || []).filter(sl => sl.laje > 0 && _mpPisoDe(sl) === 't' && (sl.pts || []).length >= 3) : []; }
+function _mpTemPisos(a) { return _mpLajes(a).length > 0; }
+function _mpPisoAtual(a) { return _mpTemPisos(a) ? _mpPiso : 't'; }
+function _mpNoPiso(a, x) { return _mpPisoDe(x) === _mpPisoAtual(a); }
+// o que aparece: o piso atual; no Superior, o térreo esmaecido por baixo
+function _mpVisivelNoPiso(a, x) { return _mpPisoAtual(a) === 'sup' || _mpPisoDe(x) === 't'; }
+function _mpClsPiso(a, x) { return _mpNoPiso(a, x) ? '' : 'outro-piso'; }
+function _mpMarcarPiso(a, o) { if (_mpPisoAtual(a) === 'sup') o.piso = 'sup'; return o; }
+function _mpSetPiso(p) {
+    if (_mpPiso === p) return;
+    _mpPiso = p; _mpSel = []; _mpTmp = null; _mpFecharPop();
+    _mpRenderTopo(); _mpRenderPainel(); _mpRender();
+}
 // Prédio da área (o Wi-Fi não atravessa de um para o outro) e cálculo de visão com altura
 function _mpPredio(a) { return (a && a.predio) || 'adm'; }
 function _mpAlturas(a) { return !!(a && a.alturas); }
@@ -456,7 +472,10 @@ function _mpRenderTopo() {
     const box = document.getElementById('mp-andares'); if (!box) return;
     box.innerHTML = _mpAndares.map(a =>
         `<button type="button" class="mp-andar ${a.id === _mpAndarId ? 'on' : ''}" onclick="_mpTrocarAndar('${a.id}')">${_infraEsc(a.nome || 'Andar')}</button>`).join('')
-        + (_mpEdit ? `<button type="button" class="mp-andar mp-andar-add" title="Novo andar" onclick="_mpNovoAndarForm()">+</button>` : '');
+        + (_mpEdit ? `<button type="button" class="mp-andar mp-andar-add" title="Novo andar" onclick="_mpNovoAndarForm()">+</button>` : '')
+        + (_mpTemPisos(_mpAndar()) ? `<span class="mp-pisos" title="Piso da área"><span>Piso</span>
+            <button type="button" class="${_mpPisoAtual(_mpAndar()) === 't' ? 'on' : ''}" onclick="_mpSetPiso('t')">Térreo</button>
+            <button type="button" class="${_mpPisoAtual(_mpAndar()) === 'sup' ? 'on' : ''}" onclick="_mpSetPiso('sup')">Superior</button></span>` : '');
     const r = document.getElementById('mp-top-r'); if (!r) return;
     if (_mpEdit) {
         r.innerHTML = `
@@ -721,6 +740,8 @@ function _mpPainelSel() {
           <select class="infra-inp" onchange="_mpSetProp('setor', this.value)"><option value="">—</option>${setores}</select>
           <div class="mp-kv"><span>Área</span><b>${_mpR(_mpArea(sl.pts), 1)} m²</b></div>
           ${_mpAlturas(a) ? _mpCampoAlt('Nível do piso (m)', sl.nivel, 'sem nível', 'nivel') + '<div class="mp-dica">Cota do piso (como no projeto). Fora das salas vale o nível da sala mais próxima.</div>' : ''}
+          ${_mpAlturas(a) && _mpPisoDe(sl) === 't' ? _mpCampoAlt('Piso superior a (m)', sl.laje, 'sem piso superior', 'laje') + '<div class="mp-dica">Com altura: a sala ganha um piso superior (laje). Use "Piso: Superior" no topo para desenhar paredes e câmeras lá em cima.</div>' : ''}
+          ${_mpPisoDe(sl) === 'sup' ? '<div class="mp-kv"><span>Piso</span><b>Superior</b></div>' : ''}
           <div class="mp-acts"><button type="button" class="btn-danger" onclick="_mpExcluirSel()">Excluir sala</button></div>`;
     }
     if (s.k === 'movel') {
@@ -812,7 +833,8 @@ function _mpRender() {
     const tec = !_mpEdit && _mpModo === 'tecnica';
     if (tec) h += _vtCamadaCalor(a, s);
     const dwg = a.usarDwg && _mpCam.dwg && typeof _vtMascaraCamada === 'function' ? _vtMascaraCamada(a) : '';
-    if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img"/>`; }
+    const pisoSup = _mpPisoAtual(a) === 'sup';
+    if (_mpCam.planta && a.imagem) { const im = _mpImg(a); h += `<image href="${_infraEsc(im.href)}" x="0" y="0" width="${im.w}" height="${im.h}" preserveAspectRatio="none" class="mp-img ${pisoSup ? 'mp-img-fraca' : ''}"/>`; }
 
     // Andar de referência (planta inteira em roxo) — só na ferramenta Alinhar
     if (_mpEdit && _mpTool === 'alinhar' && _mpRefId) {
@@ -830,30 +852,36 @@ function _mpRender() {
 
     h += dwg;
     if (_mpCam.salas) {
-        h += (a.salas || []).map(sl => {
+        h += (a.salas || []).filter(sl => _mpVisivelNoPiso(a, sl)).map(sl => {
             const c = _mpCentroRotulo(sl.pts);
-            return `<g class="mp-sala ${sel('sala', sl.id) ? 'sel' : ''}" data-k="sala" data-id="${sl.id}">
+            const laje = sl.laje > 0 && _mpTemPisos(a) ? (pisoSup ? 'laje laje-on' : 'laje') : '';
+            const rotLaje = laje && !pisoSup ? `<text class="mp-laje-rot" x="${c.x}" y="${Math.max(...sl.pts.map(q => q[1])) - 4 * s}" font-size="${10 * s}" text-anchor="middle">piso superior · ${String(sl.laje).replace('.', ',')} m</text>` : '';
+            // no Superior, a sala da laje é o chão do andar de cima: fica em destaque, mas quem se edita lá são as salas de cima
+            const cls = laje && pisoSup ? 'outro-piso-laje' : _mpClsPiso(a, sl);
+            return `<g class="mp-sala ${laje} ${cls} ${sel('sala', sl.id) ? 'sel' : ''}" data-k="sala" data-id="${sl.id}">
               <polygon points="${sl.pts.map(p => p.join(',')).join(' ')}"/>
-              ${_mpTextoSala(sl, c, s)}</g>`;
+              ${_mpTextoSala(sl, c, s)}${rotLaje}</g>`;
         }).join('');
     }
     if (_mpCam.moveis) {
-        h += (a.moveis || []).map(m => {
+        h += (a.moveis || []).filter(m => _mpVisivelNoPiso(a, m)).map(m => {
             const md = _mpModelo(a, m.m); if (!md) return '';
+            const op = _mpClsPiso(a, m);
             const alto = (_mpEdit || _mpModo === 'cftv') && _mpMovelAlto(a, m);
             const rot = m.rack ? `<text class="mp-rack-rot ${typeof _cfRackSel !== 'undefined' && _cfRackSel === m.rack && _mpModo === 'cftv' && !_mpEdit ? 'on' : ''}" x="${m.x}" y="${m.y - _mpTamMovel(a, m).h / 2 - 4 * s}" font-size="${11 * s}" text-anchor="middle">Rack ${_infraEsc(m.rack)}</text>` : '';
-            return `<path class="mp-movel ${m.m === 'lib:rack' ? 'rack' : ''} ${sel('movel', m.id) ? 'sel' : ''} ${alto ? 'alto' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>` + rot;
+            return `<path class="mp-movel ${op} ${m.m === 'lib:rack' ? 'rack' : ''} ${sel('movel', m.id) ? 'sel' : ''} ${alto ? 'alto' : ''}" data-k="movel" data-id="${m.id}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0}) scale(${m.sx || 1} ${m.sy || 1})" d="${md.d}" vector-effect="non-scaling-stroke"/>` + rot;
         }).join('');
     }
     if (_mpCam.paredes) {
         const hit = _mpEdit ? Math.max(8 * s, 0.1) : 0;
         const tecP = !_mpEdit && _mpModo === 'tecnica' && typeof _vtPortaAberta === 'function';
-        h += (a.paredes || []).map(w => {
-            if (_mpEhPorta(w)) return _mpDesenhoPorta(w, s, tecP ? _vtPortaAberta(w) : !!w.aberta, sel('parede', w.id), hit, tecP);
+        h += (a.paredes || []).filter(w => _mpVisivelNoPiso(a, w)).map(w => {
+            const op = _mpClsPiso(a, w), env = t => op ? `<g class="${op}">${t}</g>` : t;
+            if (_mpEhPorta(w)) return env(_mpDesenhoPorta(w, s, tecP ? _vtPortaAberta(w) : !!w.aberta, sel('parede', w.id), op ? 0 : hit, tecP));
             const cl = `mp-parede mp-mat-${w.mat || 'alvenaria'} ${sel('parede', w.id) ? 'sel' : ''}`;
             const vis = `<line class="${cl}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(w.esp || 0.1, 2 * s)}"/>`;
-            const ht = hit ? `<line class="mp-hit" data-k="parede" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit, w.esp || 0)}"/>` : '';
-            return vis + ht;
+            const ht = hit && !op ? `<line class="mp-hit" data-k="parede" data-id="${w.id}" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}" stroke-width="${Math.max(hit, w.esp || 0)}"/>` : '';
+            return env(vis + ht);
         }).join('');
     }
     if (tec) h += _vtCamadaTopo(a, s);
@@ -997,10 +1025,10 @@ function _mpDown(ev) {
         else if (_mpDist(T.a, q) > 0.05) {
             _mpPushUndo();
             if (_mpEhTipoPorta(_mpParedeTipo)) {
-                _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpMaterial(_mpParedeTipo).esp, mat: _mpParedeTipo, tipo: 'porta', aberta: false, lado: 1 });
+                _mpDraft.paredes.push(_mpMarcarPiso(_mpDraft, { id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpMaterial(_mpParedeTipo).esp, mat: _mpParedeTipo, tipo: 'porta', aberta: false, lado: 1 }));
                 T.a = null;
             } else {
-                _mpDraft.paredes.push({ id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpParedeEsp, mat: _mpParedeTipo });
+                _mpDraft.paredes.push(_mpMarcarPiso(_mpDraft, { id: _mpId('p'), x1: T.a.x, y1: T.a.y, x2: q.x, y2: q.y, esp: _mpParedeEsp, mat: _mpParedeTipo }));
                 T.a = q;
             }
             _mpMarcarSujo();
@@ -1030,7 +1058,7 @@ function _mpDown(ev) {
         const q = { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
         _mpPushUndo();
         const id = _mpId('m');
-        const nm = { id, m: _mpLib, x: q.x, y: q.y, rot: 0 };
+        const nm = _mpMarcarPiso(_mpDraft, { id, m: _mpLib, x: q.x, y: q.y, rot: 0 });
         _mpEncaixarTrilho(_mpDraft, nm);
         _mpDraft.moveis.push(nm);
         _mpMarcarSujo(); _mpRender(); return;
@@ -1183,11 +1211,12 @@ function _mpUp(ev) {
         const x0 = Math.min(D.p0.x, D.cur.x), x1 = Math.max(D.p0.x, D.cur.x), y0 = Math.min(D.p0.y, D.cur.y), y1 = Math.max(D.p0.y, D.cur.y);
         const den = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
         const a = _mpDraft, novos = [];
-        if (_mpCam.paredes) a.paredes.forEach(w => { if (den(w.x1, w.y1) && den(w.x2, w.y2)) novos.push({ k: 'parede', id: w.id }); });
-        if (_mpCam.moveis) a.moveis.forEach(m => { if (den(m.x, m.y)) novos.push({ k: 'movel', id: m.id }); });
-        if (_mpCam.salas) a.salas.forEach(s => { if (s.pts.every(q => den(q[0], q[1]))) novos.push({ k: 'sala', id: s.id }); });
+        const np = x => _mpNoPiso(a, x);
+        if (_mpCam.paredes) a.paredes.forEach(w => { if (np(w) && den(w.x1, w.y1) && den(w.x2, w.y2)) novos.push({ k: 'parede', id: w.id }); });
+        if (_mpCam.moveis) a.moveis.forEach(m => { if (np(m) && den(m.x, m.y)) novos.push({ k: 'movel', id: m.id }); });
+        if (_mpCam.salas) a.salas.forEach(s => { if (np(s) && s.pts.every(q => den(q[0], q[1]))) novos.push({ k: 'sala', id: s.id }); });
         if (_mpCam.equip) _mpEquipDoAndar(a.id).forEach(e => { const q = _mpEqPos(e); if (den(q.x, q.y)) novos.push({ k: 'equip', id: e.id }); });
-        if (_mpCam.cameras) (a.cameras || []).forEach(c => { if (den(c.x, c.y)) novos.push({ k: 'camera', id: c.camId }); });
+        if (_mpCam.cameras) (a.cameras || []).forEach(c => { if (np(c) && den(c.x, c.y)) novos.push({ k: 'camera', id: c.camId }); });
         _mpSel = D.add ? _mpSel.concat(novos.filter(n => !_mpSel.some(s => s.k === n.k && s.id === n.id))) : novos;
         _mpRenderPainel();
     }
@@ -1207,7 +1236,7 @@ function _mpFecharSala() {
     while (pts.length > 3 && Math.hypot(pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]) < 0.01) pts.pop();
     _mpPushUndo();
     const id = _mpId('s');
-    _mpDraft.salas.push({ id, nome: 'Sala ' + (_mpDraft.salas.length + 1), setor: '', pts });
+    _mpDraft.salas.push(_mpMarcarPiso(_mpDraft, { id, nome: 'Sala ' + (_mpDraft.salas.length + 1), setor: '', pts }));
     _mpTmp = null; _mpTool = 'sel'; _mpSel = [{ k: 'sala', id }]; _mpTab = 'sel';
     _mpMarcarSujo(); _mpRenderTools(); _mpRenderPainel(); _mpRender();
     setTimeout(() => { const i = document.querySelector('#mp-side input[type=text]'); if (i) { i.focus(); i.select(); } }, 30);
@@ -1304,6 +1333,7 @@ function _mpSetProp(campo, v) {
             if (campo === 'nome') sl.nome = (v || '').trim();
             if (campo === 'setor') sl.setor = v || '';
             if (campo === 'nivel') { const n = _mpNumOpc(v, -1000, 3000); if (n === null) delete sl.nivel; else if (n !== undefined) sl.nivel = n; }
+            if (campo === 'laje') { const n = _mpNumOpc(v, 1, 60); if (n === null) delete sl.laje; else if (n !== undefined) sl.laje = n; }
         } else if (s.k === 'movel' && campo === 'alt') {
             const m = a.moveis.find(x => x.id === s.id); if (!m) return;
             const n = parseFloat(String(v).replace(',', '.'));
@@ -1354,7 +1384,7 @@ function _mpDuplicar() {
     _mpSel.forEach(s => {
         if (s.k === 'parede') { const w = a.paredes.find(x => x.id === s.id); if (w) { const n = Object.assign({}, w, { id: _mpId('p'), x1: w.x1 + d, y1: w.y1 + d, x2: w.x2 + d, y2: w.y2 + d }); a.paredes.push(n); novos.push({ k: 'parede', id: n.id }); } }
         if (s.k === 'movel') { const m = a.moveis.find(x => x.id === s.id); if (m) { const n = Object.assign({}, m, { id: _mpId('m'), x: m.x + d, y: m.y + d }); a.moveis.push(n); novos.push({ k: 'movel', id: n.id }); } }
-        if (s.k === 'sala') { const sl = a.salas.find(x => x.id === s.id); if (sl) { const n = { id: _mpId('s'), nome: (sl.nome || 'Sala') + ' (cópia)', setor: sl.setor, pts: sl.pts.map(q => [q[0] + d, q[1] + d]) }; a.salas.push(n); novos.push({ k: 'sala', id: n.id }); } }
+        if (s.k === 'sala') { const sl = a.salas.find(x => x.id === s.id); if (sl) { const n = { id: _mpId('s'), nome: (sl.nome || 'Sala') + ' (cópia)', setor: sl.setor, pts: sl.pts.map(q => [q[0] + d, q[1] + d]), ...(sl.piso ? { piso: sl.piso } : {}) }; a.salas.push(n); novos.push({ k: 'sala', id: n.id }); } }
     });
     _mpSel = novos; _mpMarcarSujo(); _mpRenderPainel(); _mpRender();
 }

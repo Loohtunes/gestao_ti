@@ -184,7 +184,7 @@
                     </svg>
                     Infraestrutura
                 </div>
-                <div class="config-header-sub">// Parque de máquinas e mapa do administrativo</div>
+                <div class="config-header-sub">// Parque de máquinas e equipamentos CFTV</div>
                 <div class="config-tabs">
                     <button class="config-tab active" data-tab="parque" onclick="openInfraTab('parque')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -225,6 +225,12 @@
                         <select id="infra-filtro-cat" class="infra-inp infra-filtro-sel"
                             onchange="setInfraFiltro('categoria', this.value)">
                             <option value="">Todas as categorias</option>
+                        </select>
+                        <select id="infra-filtro-local" class="infra-inp infra-filtro-sel"
+                            onchange="setInfraFiltro('local', this.value)">
+                            <option value="">ADM e Produção</option>
+                            <option value="adm">ADM</option>
+                            <option value="producao">Produção</option>
                         </select>
                         <select id="infra-filtro-setor" class="infra-inp infra-filtro-sel"
                             onchange="setInfraFiltro('setor', this.value)">

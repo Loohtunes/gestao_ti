@@ -341,10 +341,77 @@ textarea.infra-inp {
     opacity: 0.8;
 }
 
+.infra-card-foot-l {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.infra-local-badge {
+    --loc: #3b82f6;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--loc);
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--loc) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--loc) 30%, transparent);
+}
+
+.infra-local-badge.producao,
+.infra-local-opt.producao {
+    --loc: #f97316;
+}
+
+.infra-local-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+}
+
+.infra-local-opt {
+    --loc: #3b82f6;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 10px;
+    border: 1px solid var(--border2);
+    background: var(--surface2);
+    color: var(--muted);
+    font-family: var(--font-display);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+}
+
+.infra-local-opt:hover {
+    border-color: var(--loc);
+    color: var(--loc);
+}
+
+.infra-local-opt.sel {
+    border-color: var(--loc);
+    color: var(--loc);
+    background: color-mix(in srgb, var(--loc) 12%, transparent);
+}
+
 .infra-card-foot-r {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .infra-mapa-chip {

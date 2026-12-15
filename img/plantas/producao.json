@@ -10,7 +10,32 @@
  "paredes": [],
  "moveis": [],
  "modelos": {},
- "salas": [],
+ "salas": [
+  {
+   "id": "central",
+   "nome": "Central de Concreto",
+   "setor": "",
+   "laje": 10,
+   "pts": [
+    {
+     "x": 295.7,
+     "y": 180.0
+    },
+    {
+     "x": 305.4,
+     "y": 180.0
+    },
+    {
+     "x": 305.4,
+     "y": 190.5
+    },
+    {
+     "x": 295.7,
+     "y": 190.5
+    }
+   ]
+  }
+ ],
  "trilhos": [
   {
    "x1": 518.57,

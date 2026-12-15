@@ -96,16 +96,18 @@
 > Área fabril no mapa para posicionar câmeras e mapear racks, com cálculo de visão que considera alturas
 - Planta do DWG atualizado (ADEQUAÇÕES 2026 - MOD - LAVADOR - 01, em cm): sem hachuras; pilares (333) e postes (84) destacados; formas das peças, trilhos dos pórticos, limite do terreno e taludes; 8 px/m (~608 × 389 m)
 - Módulos mapeados à mão (salas com nível do piso)
-- Central de Concreto: térreo (com o laboratório) na área Produção; piso superior (10 m) em área própria, recorte a 20 px/m, paredes à mão
+- Central de Concreto: piso superior (10 m) dentro da própria área Produção (seletor Térreo/Superior); laboratório no térreo; equipamentos em cinza-claro e estrutura em destaque
 - Câmeras dos DVRs 2 a 5 listadas na produção; altura padrão de 7 m, ajustável por câmera
 - Ponto visto = pessoa a 1,50 m do piso; parede sem altura = 3 m; porta = 2,10 m
 - [x] Fase 1: área Produção, resolução do cálculo proporcional ao tamanho, Wi-Fi separado por prédio
 - [x] Fase 2: cálculo com altura (câmera, paredes, móveis com base e topo, nível do piso, sombras)
-- [x] Planta atualizada pelo DWG novo e piso superior da Central de Concreto
-- [ ] Validação no ambiente de teste
+- [x] Planta atualizada pelo DWG novo
+- [x] Validação no ambiente de teste
 - [x] Móveis da produção: pórtico rolante e ponte rolante (encaixam entre os trilhos do DWG e deslizam ao longo deles), esteira, silo, reservatório e máquina
 - [x] Racks no mapa: móvel Rack com número; no modo CFTV, lista de racks com as câmeras de cada um e ligação rack → câmeras
-- [ ] Validação dos móveis e racks no ambiente de teste
+- [x] Validação dos móveis e racks no ambiente de teste
+- [x] Piso superior na mesma área: sala com laje, paredes/móveis/salas/câmeras por piso, visão e cobertura por piso
+- [ ] Validação do piso superior da Central no ambiente de teste
 
 ### Dívida técnica
 > Limpezas e gargalos conhecidos

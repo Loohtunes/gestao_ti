@@ -1,6 +1,6 @@
 // ===== SUBMÓDULO INFRAESTRUTURA (T.I) — Premovale =====
-// Parque de máquinas do administrativo (computadores, notebooks, impressoras,
-// roteadores e TVs). O Mapa fica em infra_mapa.js; a Vista Técnica em infra_tecnica.js.
+// Parque de máquinas (computadores, notebooks, impressoras, roteadores e TVs)
+// do ADM e da Produção, e equipamentos CFTV. O Mapa fica em infra_mapa.js; a Vista Técnica em infra_tecnica.js.
 // Padrões: modais custom (zero confirm/alert/prompt nativo), ícones Lucide inline.
 
 function toggleMenuSidebar() {
@@ -53,10 +53,11 @@ let _infraEquip = [];
 let _infraSetores = [];
 let _infraEquipEditId = null;
 let _infraBusca = '';
-let _infraFiltro = { categoria: '', setor: '', status: '', mapa: '' };
+let _infraFiltro = { categoria: '', local: '', setor: '', status: '', mapa: '' };
 let _infraCanManage = false;
 let _unsubInfraEquip = null;
 let _infraFormCat = 'computador';
+let _infraFormLocal = 'adm';
 
 // Status possíveis do equipamento
 const INFRA_STATUS = [
@@ -66,6 +67,32 @@ const INFRA_STATUS = [
     { key: 'reserva', label: 'Reserva', cor: '#9ca3af' },
 ];
 function _infraStatus(key) { return INFRA_STATUS.find(s => s.key === key) || INFRA_STATUS[0]; }
+
+// Onde o equipamento fica. Sem o campo: pelo prédio do andar em que está no mapa; senão ADM.
+const INFRA_LOCAIS = [
+    { key: 'adm', label: 'ADM', icone: 'building-2' },
+    { key: 'producao', label: 'Produção', icone: 'factory' },
+];
+let _infraPredioAndar = {};   // andarId -> prédio ('adm' | 'producao')
+function _infraLocal(e) {
+    if (e && (e.local === 'adm' || e.local === 'producao')) return e.local;
+    const andarId = e && e.pos && e.pos.andarId;
+    if (andarId) {
+        let pr = _infraPredioAndar[andarId];
+        if (!pr && typeof _mpAndares !== 'undefined') pr = (_mpAndares.find(x => x.id === andarId) || {}).predio;
+        if (pr === 'producao') return 'producao';
+    }
+    return 'adm';
+}
+async function _carregarPrediosInfra() {
+    try {
+        const snap = await db.collection('infra_andares').get();
+        _infraPredioAndar = {};
+        snap.docs.forEach(d => { _infraPredioAndar[d.id] = d.data().predio || 'adm'; });
+        if (_infraParqueAtivo()) renderInfraEquip();
+    } catch (err) { console.warn('[infra andares]', err); }
+}
+function _infraLocalInfo(key) { return INFRA_LOCAIS.find(l => l.key === key) || INFRA_LOCAIS[0]; }
 
 // Ícones Lucide (inner SVG apenas). Ampliável sob demanda.
 const INFRA_ICONES = {
@@ -99,6 +126,8 @@ const INFRA_ICONES = {
     'tv': '<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>',
     'user': '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     'map-pin': '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    'building-2': '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+    'factory': '<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/>',
     'image': '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
 };
 function _infraIco(nome, size) {
@@ -167,6 +196,7 @@ function initInfra() {
 
     _preencherFiltrosFixos();
     _carregarSetoresInfra();
+    _carregarPrediosInfra();
     _initInfraListeners();
     openInfraTab('parque');
 }
@@ -261,6 +291,7 @@ function _infraFiltrar() {
     const b = _infraBusca;
     return _infraEquip.filter(e => {
         if (f.categoria && e.categoria !== f.categoria) return false;
+        if (f.local && _infraLocal(e) !== f.local) return false;
         if (f.setor && (e.setor || '') !== f.setor) return false;
         if (f.status && (e.status || 'ativo') !== f.status) return false;
         if (f.mapa === 'no' && !e.pos) return false;
@@ -282,7 +313,7 @@ function renderInfraEquip() {
 
     if (!_infraEquip.length) {
         grid.innerHTML = _infraEmptyState('monitor', 'Nenhum equipamento ainda',
-            _infraCanManage ? 'Cadastre o primeiro equipamento do administrativo.' : 'Ainda não há equipamentos cadastrados.');
+            _infraCanManage ? 'Cadastre o primeiro equipamento.' : 'Ainda não há equipamentos cadastrados.');
         return;
     }
     const lista = _infraFiltrar();
@@ -332,6 +363,7 @@ function _infraEmptyState(ico, titulo, msg) {
 function _infraEquipCard(e) {
     const cat = _infraCat(e.categoria);
     const st = _infraStatus(e.status);
+    const loc = _infraLocalInfo(_infraLocal(e));
     const acoes = _infraCanManage ? `
     <div class="infra-card-actions">
       <button class="infra-icon-btn" title="Editar" onclick="openInfraEquipForm('${e.id}')">${_infraPencil(14)}</button>
@@ -371,7 +403,10 @@ function _infraEquipCard(e) {
     </div>
     <div class="infra-card-body">${linhas.join('')}</div>
     <div class="infra-card-foot">
-      <span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>
+      <span class="infra-card-foot-l">
+        <span class="infra-status-badge" style="--st:${st.cor};">${st.label}</span>
+        <span class="infra-local-badge ${loc.key}" title="Local: ${loc.label}">${_infraIco(loc.icone, 12)}${loc.label}</span>
+      </span>
       <span class="infra-card-foot-r">${foto}${mapa}</span>
     </div>
   </div>`;
@@ -402,6 +437,9 @@ function openInfraEquipForm(id) {
     _infraEquipEditId = id || null;
     const e = id ? _infraEquip.find(x => x.id === id) : null;
     _infraFormCat = e?.categoria || _infraFiltro.categoria || 'computador';
+    _infraFormLocal = e ? _infraLocal(e) : (_infraFiltro.local || 'adm');
+    const localBtns = INFRA_LOCAIS.map(l =>
+        `<button type="button" class="infra-local-opt ${l.key} ${l.key === _infraFormLocal ? 'sel' : ''}" data-local="${l.key}" onclick="_infraPickLocal('${l.key}')">${_infraIco(l.icone, 15)}<span>${l.label}</span></button>`).join('');
 
     const catBtns = INFRA_CATEGORIAS.map(c =>
         `<button type="button" class="infra-catpick ${c.key === _infraFormCat ? 'sel' : ''}" data-cat="${c.key}" style="--cat:${c.cor};" onclick="_infraPickCat('${c.key}')">${_infraIco(c.icone, 18)}<span>${c.label}</span></button>`).join('');
@@ -443,6 +481,10 @@ function openInfraEquipForm(id) {
         <div>
           <label class="infra-lbl">Modelo</label>
           <input id="infra-f-modelo" class="infra-inp" type="text" maxlength="60" placeholder="Ex.: OptiPlex 3080" value="${_infraEsc(e?.modelo || '')}">
+        </div>
+        <div class="infra-span2">
+          <label class="infra-lbl">Local</label>
+          <div class="infra-local-seg">${localBtns}</div>
         </div>
         <div>
           <label class="infra-lbl">Patrimônio</label>
@@ -537,6 +579,13 @@ function openInfraEquipForm(id) {
     setTimeout(() => ov.querySelector('#infra-f-id')?.focus(), 40);
 }
 
+function _infraPickLocal(key) {
+    if (!INFRA_LOCAIS.some(l => l.key === key)) return;
+    if (_infraFormLocal !== key) _infraEquipDirty = true;
+    _infraFormLocal = key;
+    _infraEquipFormOv?.querySelectorAll('.infra-local-opt').forEach(b => b.classList.toggle('sel', b.dataset.local === key));
+}
+
 function _infraPickCat(key) {
     if (_infraFormCat !== key) _infraEquipDirty = true;
     _infraFormCat = key;
@@ -589,6 +638,7 @@ async function saveInfraEquip() {
 
     const data = {
         categoria, identificacao,
+        local: _infraFormLocal === 'producao' ? 'producao' : 'adm',
         marca: val('infra-f-marca'),
         modelo: val('infra-f-modelo'),
         patrimonio: val('infra-f-patr'),

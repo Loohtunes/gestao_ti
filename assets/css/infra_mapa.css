@@ -1241,6 +1241,82 @@ html.dark-mode .mp-movel {
     pointer-events: none;
 }
 
+.outro-piso {
+    opacity: 0.22;
+    pointer-events: none;
+}
+
+.mp-img.mp-img-fraca {
+    opacity: 0.35;
+}
+
+.mp-sala.laje polygon {
+    stroke: #2563eb;
+    stroke-dasharray: 8 4;
+    stroke-width: 2px;
+    fill: color-mix(in srgb, #2563eb 5%, transparent);
+}
+
+.mp-sala.laje-on polygon {
+    fill: color-mix(in srgb, #2563eb 10%, var(--surface));
+    stroke-dasharray: none;
+}
+
+.mp-sala.outro-piso-laje {
+    pointer-events: none;
+}
+
+.mp-laje-rot {
+    fill: #2563eb;
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 0.3em;
+    pointer-events: none;
+}
+
+.cf-cam.cf-sup circle:first-of-type,
+.cf-cam.cf-sup > circle {
+    stroke-dasharray: 3 2;
+}
+
+.cf-cam.cf-outro {
+    opacity: 0.45;
+}
+
+.mp-pisos {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin-left: 0.5rem;
+    padding: 0.15rem;
+    border-radius: 10px;
+    background: var(--surface2);
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.mp-pisos > span {
+    padding: 0 0.35rem;
+    font-weight: 600;
+}
+
+.mp-pisos button {
+    border: 0;
+    background: transparent;
+    padding: 0.3rem 0.6rem;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.mp-pisos button.on {
+    background: #2563eb;
+    color: #fff;
+}
+
 .mp-rack-rot {
     fill: var(--text);
     font-weight: 700;
@@ -1344,6 +1420,94 @@ html.dark-mode .mp-movel {
 
 .cf-semcob {
     pointer-events: none;
+}
+
+.cf-perda {
+    pointer-events: none;
+}
+
+i.cf-perda-ic {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    margin-left: auto;
+    border-radius: 2px;
+    background: repeating-linear-gradient(-45deg, #ea580c 0 2px, rgba(234, 88, 12, 0.08) 2px 6px);
+}
+
+.cf-conf .cf-conf-tri {
+    fill: #f97316;
+    stroke: #fff;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+}
+
+.cf-conf .cf-conf-ex {
+    stroke: #fff;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+i.cf-conf-ic {
+    display: inline-block;
+    width: 11px;
+    height: 10px;
+    vertical-align: -1px;
+    background: #f97316;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.cf-conf-aviso {
+    background: color-mix(in srgb, #f97316 12%, var(--surface));
+    color: #c2410c;
+}
+
+.cf-alt-tab {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 0.3rem;
+    font-size: 0.76rem;
+}
+
+.cf-alt-row {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr 0.9fr;
+    gap: 0.4rem;
+    padding: 0.28rem 0.45rem;
+    border-radius: 7px;
+    font-family: var(--font-mono);
+}
+
+.cf-alt-row[onclick] {
+    cursor: pointer;
+}
+
+.cf-alt-row[onclick]:hover {
+    background: var(--surface2);
+}
+
+.cf-alt-row.cab {
+    font-family: var(--font-display);
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.cf-alt-row.atual {
+    outline: 1px dashed var(--border2);
+}
+
+.cf-alt-row.melhor {
+    background: color-mix(in srgb, #16a34a 12%, transparent);
+    color: #15803d;
+    font-weight: 700;
+}
+
+.cf-alt-row.conf span:first-child {
+    color: #c2410c;
 }
 
 i.cf-hachura-ic {

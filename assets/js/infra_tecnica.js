@@ -119,7 +119,9 @@ const VT_PASSOS = [0.05, 0.1, 0.2, 0.25, 0.5, 1];
 function _vtPassoDe(W, H) { return VT_PASSOS.find(p => (W / p) * (H / p) <= 1.6e6) || 1; }
 // Roteadores só contam no mesmo prédio (administrativo × produção)
 function _vtMesmoPredio(A, andarId) { return _mpPredio(A) === _mpPredio(_mpAndares.find(x => x.id === andarId)); }
-function _vtGrade(a) {
+function _vtGrade(a0) {
+    // paredes do piso superior ficam fora da grade do térreo (Wi-Fi e câmeras do térreo)
+    const a = (a0.paredes || []).some(w => w.piso === 'sup') ? Object.assign({}, a0, { paredes: a0.paredes.filter(w => w.piso !== 'sup') }) : a0;
     // Só a planta configurada (paredes/portas desenhadas); paredes do DWG apenas com a chave do andar ligada
     const msk = a.usarDwg ? _vtMascara(a.planta) : null;
     if (msk === false) return null;   // ainda carregando
@@ -175,7 +177,7 @@ function _vtPintarSeg(g, cols, rows, w, r, f, plano, P) {
             if (plano && (t0 < 0 || t0 > 1)) continue;   // ponta reta: não come a parede ao lado do vão
             const t = Math.max(0, Math.min(1, t0));
             const qx = w.x1 + t * dx - px, qy = w.y1 + t * dy - py;
-            if (qx * qx + qy * qy <= r2) { const k = j * cols + i; g[k] = f(g[k]); }
+            if (qx * qx + qy * qy <= r2) { const k = j * cols + i; g[k] = f(g[k], k); }
         }
     }
 }
