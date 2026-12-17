@@ -60,6 +60,7 @@ function openInvTab(tab) {
 
   if (tab === 'ativos') renderAtivos();
   if (tab === 'insumos') renderInsumos();
+  if (tab === 'nf' && typeof renderNotasFiscais === 'function') renderNotasFiscais();
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -630,6 +631,7 @@ async function renderAtivos() {
     <div id="ativos-pagination" style="margin-top:0.75rem;"></div>`;
 
   await loadSetoresInv();
+  if (typeof _nfCarregar === 'function') await _nfCarregar();   // notas fiscais (linha "NF" no card)
   await loadAtivos(canManage);
 }
 
@@ -799,6 +801,7 @@ function renderAtivoCard(a, canManage) {
           ${row(SVG_TAG, 'Patrimônio', a.patrimonio)}
           ${row(SVG_USER, 'Responsável', a.usuario)}
           ${row(SVG_BLDG, 'Setor', a.setor)}
+          ${typeof _nfLinhaCard === 'function' ? _nfLinhaCard(a, canManage) : ''}
           <!-- Botões -->
           ${canManage ? `
           <div style="display:flex;gap:6px;margin-top:0.7rem;">
@@ -1067,7 +1070,10 @@ function closeDeleteAtivoModal() {
 async function confirmDeleteAtivo() {
   if (!_ativoDeleteId) return;
   try {
-    await db.collection('ativos').doc(_ativoDeleteId).delete();
+    const idExcluido = _ativoDeleteId;
+    await db.collection('ativos').doc(idExcluido).delete();
+    // as notas fiscais continuam; só deixam de citar o ativo
+    if (typeof _nfDesvincularAtivo === 'function') await _nfDesvincularAtivo(idExcluido);
     showNotification('Ativo excluído.', 'success');
     closeDeleteAtivoModal();
     await renderAtivos();

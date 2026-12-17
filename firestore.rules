@@ -26,6 +26,13 @@ service cloud.firestore {
     match /insumos_mov/{doc} {
       allow read, write: if true;
     }
+    // ── Inventário — Notas Fiscais dos Ativos (arquivo em partes na subcoleção) ──
+    match /ativos_nf/{doc} {
+      allow read, write: if true;
+    }
+    match /ativos_nf/{doc}/partes/{parte} {
+      allow read, write: if true;
+    }
     // ── Comunicados ──
     match /comunicados/{doc} {
       allow read, write: if true;
