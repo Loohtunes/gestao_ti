@@ -399,8 +399,9 @@ html.dark-mode .mp-movel {
 
 .mp-foco {
     fill: none;
-    stroke: var(--accent);
-    stroke-width: 3;
+    stroke: #facc15;
+    stroke-width: 4;
+    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.55));
     animation: mp-pulse 1.1s ease-in-out infinite;
 }
 
@@ -424,6 +425,17 @@ html.dark-mode .mp-movel {
 
 .mp-handle.rot {
     fill: var(--accent);
+}
+
+.mp-handle.mp-vtx {
+    cursor: move;
+}
+
+.mp-handle.mp-mid {
+    fill: var(--accent);
+    stroke: var(--surface);
+    opacity: 0.75;
+    cursor: copy;
 }
 
 .mp-handle-ln {

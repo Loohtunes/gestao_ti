@@ -126,6 +126,7 @@ let _mpCarregado = false;
 let _mpBusca = '';
 let _mpSpace = false;
 let _mpUltClique = null;
+let _mpVtxClique = null;          // último clique num ponto da sala (duplo clique remove o ponto)
 let _mpPortaPrevInv = false;      // mouse sobre "Inverter lado": prévia do lado oposto
 let _mpModo = 'planta';           // 'planta' | 'tecnica' | 'cftv' (Vista Técnica, infra_tecnica.js)
 let _mpParedeTipo = 'alvenaria';  // tipo usado nas próximas paredes desenhadas
@@ -299,9 +300,9 @@ function _mpSnap(p, de, ev, ignorar) {
                 const d = Math.hypot(p.x - q[0], p.y - q[1]); if (d < bd) { bd = d; best = { x: q[0], y: q[1] }; }
             });
         });
-        (a.salas || []).forEach(s => s.pts.forEach(q => {
+        (a.salas || []).forEach(s => { if (ignorar && ignorar === 'sala:' + s.id) return; s.pts.forEach(q => {
             const d = Math.hypot(p.x - q[0], p.y - q[1]); if (d < bd) { bd = d; best = { x: q[0], y: q[1] }; }
-        }));
+        }); });
     }
     let r = best || { x: _mpSnapV(p.x), y: _mpSnapV(p.y) };
     if (de && ev && ev.shiftKey) {
@@ -739,6 +740,7 @@ function _mpPainelSel() {
           <label class="infra-lbl">Setor</label>
           <select class="infra-inp" onchange="_mpSetProp('setor', this.value)"><option value="">—</option>${setores}</select>
           <div class="mp-kv"><span>Área</span><b>${_mpR(_mpArea(sl.pts), 1)} m²</b></div>
+          <div class="mp-dica">Contorno: arraste os pontos. O quadrado no meio do lado cria um ponto; duplo clique no ponto remove.</div>
           ${_mpAlturas(a) ? _mpCampoAlt('Nível do piso (m)', sl.nivel, 'sem nível', 'nivel') + '<div class="mp-dica">Cota do piso (como no projeto). Fora das salas vale o nível da sala mais próxima.</div>' : ''}
           ${_mpAlturas(a) && _mpPisoDe(sl) === 't' ? _mpCampoAlt('Piso superior a (m)', sl.laje, 'sem piso superior', 'laje') + '<div class="mp-dica">Com altura: a sala ganha um piso superior (laje). Use "Piso: Superior" no topo para desenhar paredes e câmeras lá em cima.</div>' : ''}
           ${_mpPisoDe(sl) === 'sup' ? '<div class="mp-kv"><span>Piso</span><b>Superior</b></div>' : ''}
@@ -905,6 +907,18 @@ function _mpRender() {
     if (_mpEdit && _mpTool === 'sel' && _mpSel.length === 1) {
         const it = _mpSel[0];
         if (it.k === 'camera') h += _cfAlcas(a, s, it.id);
+        else if (it.k === 'sala') {
+            // contorno editável: arrastar ponto move; arrastar o meio de um lado cria ponto; duplo clique no ponto remove
+            const sl = a.salas.find(x => x.id === it.id);
+            if (sl && (sl.pts || []).length >= 3 && _mpNoPiso(a, sl)) {
+                const n = sl.pts.length;
+                h += sl.pts.map((q, i) => {
+                    const r = sl.pts[(i + 1) % n];
+                    return `<rect class="mp-handle mp-mid" data-k="h-mid" data-i="${i}" x="${(q[0] + r[0]) / 2 - 4.5 * s}" y="${(q[1] + r[1]) / 2 - 4.5 * s}" width="${9 * s}" height="${9 * s}"><title>Arraste para criar um ponto</title></rect>`;
+                }).join('');
+                h += sl.pts.map((q, i) => `<circle class="mp-handle mp-vtx" data-k="h-vtx" data-i="${i}" cx="${q[0]}" cy="${q[1]}" r="${5.5 * s}"><title>Arraste para mover · duplo clique remove</title></circle>`).join('');
+            }
+        }
         else if (it.k === 'parede') {
             const w = a.paredes.find(x => x.id === it.id);
             if (w) h += [1, 2].map(i => `<circle class="mp-handle" data-k="h-end" data-i="${i}" cx="${w['x' + i]}" cy="${w['y' + i]}" r="${6 * s}"/>`).join('');
@@ -1080,7 +1094,23 @@ function _mpDown(ev) {
 
     // Ferramenta Selecionar
     const alvo = _mpAlvo(ev);
-    if (alvo && alvo.k === 'h-end') {
+    if (alvo && (alvo.k === 'h-vtx' || alvo.k === 'h-mid')) {
+        const sl = _mpDraft.salas.find(x => x.id === _mpSel[0].id);
+        const i = Number(alvo.i);
+        if (!sl) return;
+        if (alvo.k === 'h-vtx') {
+            const u = _mpVtxClique, agora = Date.now();
+            _mpVtxClique = { t: agora, id: sl.id, i };
+            if (u && u.id === sl.id && u.i === i && agora - u.t < 380) {
+                _mpVtxClique = null;
+                if (sl.pts.length > 3) { _mpPushUndo(); sl.pts.splice(i, 1); _mpMarcarSujo(); _mpRenderPainel(); _mpRender(); }
+                return;
+            }
+            _mpDrag = { mode: 'vtx', sl, i, undo: false };
+        } else {
+            _mpDrag = { mode: 'vtx', sl, i: i + 1, ins: true, undo: false };   // o ponto só nasce ao arrastar
+        }
+    } else if (alvo && alvo.k === 'h-end') {
         const w = _mpDraft.paredes.find(x => x.id === _mpSel[0].id);
         _mpDrag = { mode: 'end', w, i: alvo.i, undo: false };
     } else if (alvo && alvo.k === 'h-res') {
@@ -1152,6 +1182,11 @@ function _mpMove(ev) {
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         dx = _mpSnapV(dx); dy = _mpSnapV(dy);
         _mpAplicarMove(D.orig, dx, dy);
+    } else if (D.mode === 'vtx') {
+        if (D.ins) { D.sl.pts.splice(D.i, 0, [p.x, p.y]); D.ins = false; }
+        const n = D.sl.pts.length, ant = D.sl.pts[(D.i - 1 + n) % n];
+        const q = _mpSnap(p, { x: ant[0], y: ant[1] }, ev, 'sala:' + D.sl.id);
+        D.sl.pts[D.i] = [_mpR(q.x), _mpR(q.y)];
     } else if (D.mode === 'end') {
         const o = D.i === '1' ? { x: D.w.x2, y: D.w.y2 } : { x: D.w.x1, y: D.w.y1 };
         const q = _mpSnap(p, o, ev, D.w.id);
